@@ -5,6 +5,9 @@
 --   - dbo.MyPosTransactionTypeDefinitions  (vaste referentiedata, geen tenant-data)
 --   - dbo.MyPosAutoSyncSettings            (één globale instellingenrij voor de achtergrondworker,
 --                                            geen tenant-data)
+--   - dbo.SnelStartBillingConnection       (één globale rij: Padans' eigen SnelStart-koppeling
+--                                            voor abonnementsfacturatie, geen tenant-data)
+--   - dbo.SubscriptionPlans                (abonnementsconfiguratie, geen tenant-data)
 --
 -- Verwijdert WEL dbo.GoDutchLeads (aanmeldingen via de GoDutch-landingspagina). Wil je die
 -- behouden (bijv. voor sales-opvolging), comment dan dat blok hieronder uit.
@@ -29,6 +32,10 @@ BEGIN TRY
 
     -- MyPos mappings (verwijst naar MyPosTransactionTypeDefinitions, maar die blijft staan)
     DELETE FROM dbo.MyPosTransactionTypeMappings;
+
+    -- Abonnementsfacturatie (kind van Tenants en SubscriptionPlans)
+    DELETE FROM dbo.SubscriptionInvoiceRuns;
+    DELETE FROM dbo.TenantSubscriptions;
 
     -- Overig tenant-gebonden
     DELETE FROM dbo.Notifications;

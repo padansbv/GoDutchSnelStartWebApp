@@ -1,7 +1,9 @@
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories;
+using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.Billing;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.MyPos;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.SnelStart;
 using GoDutchSnelStartWebApp.Application.Abstractions.Security;
+using GoDutchSnelStartWebApp.Application.Billing.Interfaces;
 using GoDutchSnelStartWebApp.Infrastructure.Repositories;
 using GoDutchSnelStartWebApp.Application.Configuration;
 using GoDutchSnelStartWebApp.Application.ConnectivityTests.Interfaces;
@@ -18,6 +20,7 @@ using GoDutchSnelStartWebApp.Infrastructure.ExternalServices.GoDutch;
 using GoDutchSnelStartWebApp.Infrastructure.ExternalServices.MyPos;
 using GoDutchSnelStartWebApp.Infrastructure.ExternalServices.SnelStart;
 using GoDutchSnelStartWebApp.Infrastructure.Persistence;
+using GoDutchSnelStartWebApp.Infrastructure.Repositories.Billing;
 using GoDutchSnelStartWebApp.Infrastructure.Repositories.MyPos;
 using GoDutchSnelStartWebApp.Infrastructure.Repositories.SnelStart;
 using GoDutchSnelStartWebApp.Infrastructure.Security;
@@ -65,6 +68,10 @@ public static class InfrastructureServiceRegistration
         services.AddScoped<IMyPosExportBatchRepository, MyPosExportBatchRepository>();
         services.AddScoped<IMyPosRawTransactionRepository, MyPosRawTransactionRepository>();
         services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
+        services.AddScoped<ISnelStartBillingConnectionRepository, SnelStartBillingConnectionRepository>();
+        services.AddScoped<ISubscriptionPlanRepository, SubscriptionPlanRepository>();
+        services.AddScoped<ITenantSubscriptionRepository, TenantSubscriptionRepository>();
+        services.AddScoped<ISubscriptionInvoiceRunRepository, SubscriptionInvoiceRunRepository>();
 
         // HTTP clients (external services)
         services.AddHttpClient<IGoDutchTransactionService, GoDutchTransactionService>();
@@ -74,6 +81,10 @@ public static class InfrastructureServiceRegistration
             client.Timeout = TimeSpan.FromSeconds(45);
         });
         services.AddHttpClient<ISnelStartLookupService, SnelStartLookupService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient<ISnelStartBillingClient, SnelStartBillingClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
         });

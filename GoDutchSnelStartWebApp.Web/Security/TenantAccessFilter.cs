@@ -2,6 +2,7 @@ using System.Reflection;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories;
 using GoDutchSnelStartWebApp.Application.SnelStartAdministrations.Interfaces;
 using GoDutchSnelStartWebApp.Web.Controllers;
+using GoDutchSnelStartWebApp.Web.Controllers.Billing;
 using GoDutchSnelStartWebApp.Web.Controllers.MyPos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -91,7 +92,12 @@ public sealed class TenantAccessFilter : IAsyncActionFilter
 
     private static bool IsBeheerderOnlyAction(ActionExecutingContext context)
     {
-        if (context.Controller is NotificationsController || context.Controller is MyPosAutoSyncController)
+        if (context.Controller is NotificationsController ||
+            context.Controller is MyPosAutoSyncController ||
+            context.Controller is SnelStartBillingConnectionController ||
+            context.Controller is SubscriptionPlansController ||
+            context.Controller is TenantSubscriptionsController ||
+            context.Controller is SubscriptionInvoicesController)
         {
             return true;
         }

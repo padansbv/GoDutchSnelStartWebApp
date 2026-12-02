@@ -1,4 +1,5 @@
 ﻿using GoDutchSnelStartWebApp.Portal.Models;
+using GoDutchSnelStartWebApp.Portal.Models.Billing;
 using GoDutchSnelStartWebApp.Portal.Models.MyPos;
 
 namespace GoDutchSnelStartWebApp.Portal.Api.Interfaces;
@@ -296,5 +297,68 @@ public interface IBackendApiClient
     Task CancelSubscriptionAsync(
         Guid tenantId,
         SubscriptionCancelRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    // Abonnementsfacturatie (Padans B.V. -> tenants, via SnelStart)
+
+    Task<SnelStartBillingConnectionViewModel?> GetSnelStartBillingConnectionAsync(
+        CancellationToken cancellationToken = default);
+
+    Task UpdateSnelStartBillingConnectionAsync(
+        UpdateSnelStartBillingConnectionRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task<ConnectionTestResultViewModel> TestSnelStartBillingConnectionAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SubscriptionPlanViewModel>> GetSubscriptionPlansAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SnelStartOmzetgroepLookupViewModel>> GetSnelStartArtikelOmzetgroepenAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<Guid> CreateSubscriptionPlanAsync(
+        CreateSubscriptionPlanRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task UpdateSubscriptionPlanAsync(
+        Guid id,
+        UpdateSubscriptionPlanRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task<SubscriptionPlanViewModel> PushSubscriptionPlanToSnelStartAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteSubscriptionPlanAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TenantSubscriptionViewModel>> GetTenantSubscriptionsAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default);
+
+    Task<Guid> AssignTenantSubscriptionAsync(
+        AssignTenantSubscriptionRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task UpdateTenantSubscriptionAsync(
+        Guid id,
+        UpdateTenantSubscriptionRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task<Guid> LinkTenantAsSnelStartDebtorAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SnelStartVerkoopOrderSjabloonLookupViewModel>> GetSnelStartVerkoopOrderSjablonenAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<SubscriptionInvoiceRunViewModel> CreateSubscriptionInvoiceAsync(
+        CreateSubscriptionInvoiceRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SubscriptionInvoiceRunViewModel>> GetSubscriptionInvoiceHistoryAsync(
+        Guid tenantId,
         CancellationToken cancellationToken = default);
 }
