@@ -10,5 +10,6 @@ public interface ITenantRepository
     Task CreateAsync(Tenant tenant, CancellationToken cancellationToken = default);
     Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+    Task SetSnelStartRelatieIdAsync(Guid tenantId, Guid snelStartRelatieId, CancellationToken cancellationToken = default);
 }
 

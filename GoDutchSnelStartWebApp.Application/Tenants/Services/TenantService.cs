@@ -196,6 +196,7 @@ public sealed class TenantService : ITenantService
             PostalCode = tenant.PostalCode,
             City = tenant.City,
             KvkNumber = tenant.KvkNumber,
+            SnelStartRelatieId = tenant.SnelStartRelatieId,
             GoDutchEnabled = tenant.GoDutchEnabled,
             MyPosEnabled = tenant.MyPosEnabled,
             DefaultIban = tenant.DefaultIban,

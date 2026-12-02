@@ -1,5 +1,7 @@
 using GoDutchSnelStartWebApp.Application.AppUsers.Interfaces;
 using GoDutchSnelStartWebApp.Application.AppUsers.Services;
+using GoDutchSnelStartWebApp.Application.Billing.Interfaces;
+using GoDutchSnelStartWebApp.Application.Billing.Services;
 using GoDutchSnelStartWebApp.Application.Notifications.Interfaces;
 using GoDutchSnelStartWebApp.Application.Notifications.Services;
 using GoDutchSnelStartWebApp.Application.BankAccounts.Interfaces;
@@ -60,6 +62,11 @@ public static class ApplicationServiceRegistration
         services.AddScoped<IGoDutchLeadService, GoDutchLeadService>();
         services.AddScoped<IAppUserService, AppUserService>();
         services.AddScoped<INotificationService, NotificationService>();
+
+        services.AddScoped<ISnelStartBillingConnectionService, SnelStartBillingConnectionService>();
+        services.AddScoped<ISubscriptionPlanService, SubscriptionPlanService>();
+        services.AddScoped<ITenantSubscriptionService, TenantSubscriptionService>();
+        services.AddScoped<ISubscriptionBillingService, SubscriptionBillingService>();
 
         return services;
     }

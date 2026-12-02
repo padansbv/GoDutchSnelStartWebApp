@@ -187,6 +187,26 @@ public sealed class TenantRepository : ITenantRepository
         _logger.LogInformation("Tenant {TenantId} deleted successfully", id);
     }
 
+    public async Task SetSnelStartRelatieIdAsync(Guid tenantId, Guid snelStartRelatieId, CancellationToken cancellationToken = default)
+    {
+        _logger.LogDebug("Executing stored procedure dbo.Tenants_SetSnelStartRelatieId for tenant {TenantId}", tenantId);
+
+        await using var connection = _sqlConnectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        await using var command = new SqlCommand("dbo.Tenants_SetSnelStartRelatieId", connection)
+        {
+            CommandType = CommandType.StoredProcedure
+        };
+
+        command.Parameters.Add(new SqlParameter("@Id", SqlDbType.UniqueIdentifier) { Value = tenantId });
+        command.Parameters.Add(new SqlParameter("@SnelStartRelatieId", SqlDbType.UniqueIdentifier) { Value = snelStartRelatieId });
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        _logger.LogInformation("Tenant {TenantId} gekoppeld aan SnelStart-relatie {SnelStartRelatieId}", tenantId, snelStartRelatieId);
+    }
+
     private static Tenant MapTenant(SqlDataReader reader)
     {
         return new Tenant
@@ -220,6 +240,9 @@ public sealed class TenantRepository : ITenantRepository
             KvkNumber = reader.IsDBNull(reader.GetOrdinal("KvkNumber"))
                 ? null
                 : reader.GetString(reader.GetOrdinal("KvkNumber")),
+            SnelStartRelatieId = reader.IsDBNull(reader.GetOrdinal("SnelStartRelatieId"))
+                ? null
+                : reader.GetGuid(reader.GetOrdinal("SnelStartRelatieId")),
             DefaultIban = reader.IsDBNull(reader.GetOrdinal("DefaultIban"))
                 ? null
                 : reader.GetString(reader.GetOrdinal("DefaultIban")),

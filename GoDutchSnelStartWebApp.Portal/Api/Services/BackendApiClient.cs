@@ -4,6 +4,7 @@ using GoDutchSnelStartWebApp.Portal.Api.Interfaces;
 using GoDutchSnelStartWebApp.Portal.Models;
 using GoDutchSnelStartWebApp.Portal.Models.MyPos;
 using System.Net.Http.Json;
+using Billing = GoDutchSnelStartWebApp.Portal.Models.Billing;
 
 namespace GoDutchSnelStartWebApp.Portal.Api.Services;
 
@@ -1502,6 +1503,235 @@ public sealed class BackendApiClient : IBackendApiClient
             cancellationToken);
         return response.IsSuccessStatusCode;
     }
+
+    // Abonnementsfacturatie (Padans B.V. -> tenants, via SnelStart)
+
+    public async Task<Billing.SnelStartBillingConnectionViewModel?> GetSnelStartBillingConnectionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/snelstart-billing-connection";
+
+        return await ExecuteWithRetryAsync(
+            async ct =>
+            {
+                using var response = await _httpClient.GetAsync(url, ct);
+
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+
+                await EnsureSuccessAsync(response, ct);
+                return await response.Content.ReadFromJsonAsync<Billing.SnelStartBillingConnectionViewModel>(cancellationToken: ct);
+            },
+            operationName: "SnelStart billing-koppeling ophalen",
+            cancellationToken);
+    }
+
+    public async Task UpdateSnelStartBillingConnectionAsync(
+        Billing.UpdateSnelStartBillingConnectionRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/snelstart-billing-connection";
+
+        using var response = await _httpClient.PutAsJsonAsync(url, request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    public async Task<ConnectionTestResultViewModel> TestSnelStartBillingConnectionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/snelstart-billing-connection/test";
+
+        using var response = await _httpClient.PostAsync(url, content: null, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<ConnectionTestResultViewModel>(cancellationToken: cancellationToken);
+
+        return result ?? new ConnectionTestResultViewModel
+        {
+            Success = false,
+            Provider = "SnelStart",
+            Message = "Geen testresultaat ontvangen van de backend."
+        };
+    }
+
+    public async Task<IReadOnlyList<Billing.SubscriptionPlanViewModel>> GetSubscriptionPlansAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/subscription-plans";
+
+        return await ExecuteWithRetryAsync(
+                   async ct =>
+                   {
+                       var result = await _httpClient.GetFromJsonAsync<List<Billing.SubscriptionPlanViewModel>>(url, ct);
+                       return (IReadOnlyList<Billing.SubscriptionPlanViewModel>)(result ?? []);
+                   },
+                   operationName: "abonnementen ophalen",
+                   cancellationToken)
+               ?? [];
+    }
+
+    public async Task<IReadOnlyList<Billing.SnelStartOmzetgroepLookupViewModel>> GetSnelStartArtikelOmzetgroepenAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/subscription-plans/artikelomzetgroepen";
+
+        return await ExecuteWithRetryAsync(
+                   async ct =>
+                   {
+                       var result = await _httpClient.GetFromJsonAsync<List<Billing.SnelStartOmzetgroepLookupViewModel>>(url, ct);
+                       return (IReadOnlyList<Billing.SnelStartOmzetgroepLookupViewModel>)(result ?? []);
+                   },
+                   operationName: "SnelStart artikelomzetgroepen ophalen",
+                   cancellationToken)
+               ?? [];
+    }
+
+    public async Task<Guid> CreateSubscriptionPlanAsync(
+        Billing.CreateSubscriptionPlanRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/subscription-plans";
+
+        using var response = await _httpClient.PostAsJsonAsync(url, request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<CreateIdResponseDto>(cancellationToken: cancellationToken);
+        return result?.Id ?? throw new InvalidOperationException("Backend heeft geen geldige abonnement-id teruggegeven.");
+    }
+
+    public async Task UpdateSubscriptionPlanAsync(
+        Guid id,
+        Billing.UpdateSubscriptionPlanRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/subscription-plans/{id}";
+
+        using var response = await _httpClient.PutAsJsonAsync(url, request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    public async Task<Billing.SubscriptionPlanViewModel> PushSubscriptionPlanToSnelStartAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/subscription-plans/{id}/push-to-snelstart";
+
+        using var response = await _httpClient.PostAsync(url, content: null, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<Billing.SubscriptionPlanViewModel>(cancellationToken: cancellationToken);
+        return result ?? throw new InvalidOperationException("Backend heeft geen abonnement teruggegeven na pushen naar SnelStart.");
+    }
+
+    public async Task DeleteSubscriptionPlanAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/subscription-plans/{id}";
+
+        using var response = await _httpClient.DeleteAsync(url, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Billing.TenantSubscriptionViewModel>> GetTenantSubscriptionsAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/tenant-subscriptions/by-tenant/{tenantId}";
+
+        return await ExecuteWithRetryAsync(
+                   async ct =>
+                   {
+                       var result = await _httpClient.GetFromJsonAsync<List<Billing.TenantSubscriptionViewModel>>(url, ct);
+                       return (IReadOnlyList<Billing.TenantSubscriptionViewModel>)(result ?? []);
+                   },
+                   operationName: $"abonnementen ophalen voor tenant {tenantId}",
+                   cancellationToken)
+               ?? [];
+    }
+
+    public async Task<Guid> AssignTenantSubscriptionAsync(
+        Billing.AssignTenantSubscriptionRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/tenant-subscriptions";
+
+        using var response = await _httpClient.PostAsJsonAsync(url, request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<CreateIdResponseDto>(cancellationToken: cancellationToken);
+        return result?.Id ?? throw new InvalidOperationException("Backend heeft geen geldige id teruggegeven.");
+    }
+
+    public async Task UpdateTenantSubscriptionAsync(
+        Guid id,
+        Billing.UpdateTenantSubscriptionRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/tenant-subscriptions/{id}";
+
+        using var response = await _httpClient.PutAsJsonAsync(url, request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    public async Task<Guid> LinkTenantAsSnelStartDebtorAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/subscription-invoices/link-debtor/{tenantId}";
+
+        using var response = await _httpClient.PostAsync(url, content: null, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<SnelStartRelatieIdDto>(cancellationToken: cancellationToken);
+        return result?.SnelStartRelatieId ?? throw new InvalidOperationException("Backend heeft geen SnelStart-relatie-id teruggegeven.");
+    }
+
+    public async Task<IReadOnlyList<Billing.SnelStartVerkoopOrderSjabloonLookupViewModel>> GetSnelStartVerkoopOrderSjablonenAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/subscription-invoices/verkoopordersjablonen";
+
+        return await ExecuteWithRetryAsync(
+                   async ct =>
+                   {
+                       var result = await _httpClient.GetFromJsonAsync<List<Billing.SnelStartVerkoopOrderSjabloonLookupViewModel>>(url, ct);
+                       return (IReadOnlyList<Billing.SnelStartVerkoopOrderSjabloonLookupViewModel>)(result ?? []);
+                   },
+                   operationName: "SnelStart verkoopordersjablonen ophalen",
+                   cancellationToken)
+               ?? [];
+    }
+
+    public async Task<Billing.SubscriptionInvoiceRunViewModel> CreateSubscriptionInvoiceAsync(
+        Billing.CreateSubscriptionInvoiceRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/subscription-invoices";
+
+        using var response = await _httpClient.PostAsJsonAsync(url, request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+
+        var result = await response.Content.ReadFromJsonAsync<Billing.SubscriptionInvoiceRunViewModel>(cancellationToken: cancellationToken);
+        return result ?? throw new InvalidOperationException("Backend heeft geen factuurresultaat teruggegeven.");
+    }
+
+    public async Task<IReadOnlyList<Billing.SubscriptionInvoiceRunViewModel>> GetSubscriptionInvoiceHistoryAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/subscription-invoices/by-tenant/{tenantId}";
+
+        return await ExecuteWithRetryAsync(
+                   async ct =>
+                   {
+                       var result = await _httpClient.GetFromJsonAsync<List<Billing.SubscriptionInvoiceRunViewModel>>(url, ct);
+                       return (IReadOnlyList<Billing.SubscriptionInvoiceRunViewModel>)(result ?? []);
+                   },
+                   operationName: $"factuurgeschiedenis ophalen voor tenant {tenantId}",
+                   cancellationToken)
+               ?? [];
+    }
+
+    private sealed record SnelStartRelatieIdDto(Guid SnelStartRelatieId);
 
     private sealed record TenantNameDto(string? Name, string? CompanyName);
     private sealed record TenantModulesDto(bool GoDutchEnabled, bool MyPosEnabled);

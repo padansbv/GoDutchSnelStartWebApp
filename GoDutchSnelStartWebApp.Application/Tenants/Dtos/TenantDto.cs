@@ -15,6 +15,7 @@ public sealed class TenantDto
     public string? PostalCode { get; set; }
     public string? City { get; set; }
     public string? KvkNumber { get; set; }
+    public Guid? SnelStartRelatieId { get; set; }
 
     public bool GoDutchEnabled { get; set; }
     public bool MyPosEnabled { get; set; }

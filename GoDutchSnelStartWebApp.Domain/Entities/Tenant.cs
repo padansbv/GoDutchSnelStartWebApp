@@ -41,6 +41,13 @@ public sealed class Tenant
     public string? City { get; set; }
     public string? KvkNumber { get; set; }
 
+    /// <summary>
+    /// Id van deze tenant als debiteur ("relatie") in Padans' eigen SnelStart-administratie,
+    /// gebruikt voor abonnementsfacturatie. Niet te verwarren met de tenant-eigen SnelStart-
+    /// koppelingen (TenantSnelStartConnection), die over de boekhouding vàn de tenant gaan.
+    /// </summary>
+    public Guid? SnelStartRelatieId { get; set; }
+
     public bool GoDutchEnabled { get; set; }
     public bool MyPosEnabled { get; set; }
 

@@ -1,4 +1,5 @@
 ﻿using GoDutchSnelStartWebApp.Application.Abstractions.Repositories;
+using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.Billing;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.SnelStart;
 using GoDutchSnelStartWebApp.Application.Abstractions.Security;
 using GoDutchSnelStartWebApp.Application.ConnectivityTests.Dtos;
@@ -16,6 +17,7 @@ public sealed class ConnectionTestService : IConnectionTestService
     private readonly IBankAccountRepository _bankAccountRepository;
     private readonly IBankAccountSettingsRepository _bankAccountSettingsRepository;
     private readonly ITenantSnelStartConnectionRepository _tenantSnelStartConnectionRepository;
+    private readonly ISnelStartBillingConnectionRepository _snelStartBillingConnectionRepository;
     private readonly ISecretEncryptionService _secretEncryptionService;
     private readonly ISnelStartConnectionTestClient _snelStartConnectionTestClient;
     private readonly IOptions<SnelStartGlobalOptions> _snelStartGlobal;
@@ -26,6 +28,7 @@ public sealed class ConnectionTestService : IConnectionTestService
         IBankAccountRepository bankAccountRepository,
         IBankAccountSettingsRepository bankAccountSettingsRepository,
         ITenantSnelStartConnectionRepository tenantSnelStartConnectionRepository,
+        ISnelStartBillingConnectionRepository snelStartBillingConnectionRepository,
         ISecretEncryptionService secretEncryptionService,
         ISnelStartConnectionTestClient snelStartConnectionTestClient,
         IOptions<SnelStartGlobalOptions> snelStartGlobal,
@@ -35,6 +38,7 @@ public sealed class ConnectionTestService : IConnectionTestService
         _bankAccountRepository = bankAccountRepository;
         _bankAccountSettingsRepository = bankAccountSettingsRepository;
         _tenantSnelStartConnectionRepository = tenantSnelStartConnectionRepository;
+        _snelStartBillingConnectionRepository = snelStartBillingConnectionRepository;
         _secretEncryptionService = secretEncryptionService;
         _snelStartConnectionTestClient = snelStartConnectionTestClient;
         _snelStartGlobal = snelStartGlobal;
@@ -103,6 +107,34 @@ public sealed class ConnectionTestService : IConnectionTestService
             return new ConnectionTestResultDto { Success = false, Provider = "SnelStart", Message = "SnelStart subscription key is niet geconfigureerd (SnelStartGlobal:SubscriptionKey)." };
 
         _logger.LogInformation("SnelStart verbindingstest gestart voor tenant {TenantId}", tenantId);
+
+        return await _snelStartConnectionTestClient.TestAsync(
+            connection.AuthUrl,
+            connection.ApiBaseUrl,
+            clientKey,
+            subscriptionKey,
+            cancellationToken);
+    }
+
+    public async Task<ConnectionTestResultDto> TestSnelStartBillingConnectionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var connection = await _snelStartBillingConnectionRepository.GetAsync(cancellationToken);
+        if (connection is null)
+            return new ConnectionTestResultDto { Success = false, Provider = "SnelStart", Message = "Geen SnelStart-billing-koppeling ingesteld." };
+
+        if (string.IsNullOrWhiteSpace(connection.ClientKeyEncrypted))
+            return new ConnectionTestResultDto { Success = false, Provider = "SnelStart", Message = "Maatwerksleutel is nog niet ingesteld." };
+
+        var clientKey = _secretEncryptionService.Decrypt(connection.ClientKeyEncrypted);
+
+        // The subscription key is an application-wide secret, sourced only from configuration.
+        var subscriptionKey = _snelStartGlobal.Value.SubscriptionKey;
+
+        if (string.IsNullOrWhiteSpace(subscriptionKey))
+            return new ConnectionTestResultDto { Success = false, Provider = "SnelStart", Message = "SnelStart subscription key is niet geconfigureerd (SnelStartGlobal:SubscriptionKey)." };
+
+        _logger.LogInformation("SnelStart billing-verbindingstest gestart.");
 
         return await _snelStartConnectionTestClient.TestAsync(
             connection.AuthUrl,

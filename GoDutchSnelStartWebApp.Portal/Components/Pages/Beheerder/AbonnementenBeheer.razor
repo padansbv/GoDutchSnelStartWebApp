@@ -1,0 +1,665 @@
+@page "/beheerder/abonnementen"
+
+@using GoDutchSnelStartWebApp.Portal.Models
+@using GoDutchSnelStartWebApp.Portal.Models.Billing
+
+@inject IBackendApiClient BackendApiClient
+@inject ILogger<AbonnementenBeheer> Logger
+@inject AppSession Session
+
+<PageTitle>Abonnementsfacturatie</PageTitle>
+
+@if (Session.Module != "Beheerder")
+{
+    <div class="alert alert-danger">Geen toegang.</div>
+    return;
+}
+
+<h1 class="mb-1">Abonnementsfacturatie</h1>
+<p class="text-muted mb-4">
+    Facturatie van Padans B.V. aan tenants voor hun GoDutch/MyPos-abonnement, via Padans' eigen
+    SnelStart-administratie. Losstaand van de SnelStart-koppelingen van tenants zelf.
+</p>
+
+@* ===================== SnelStart billing-koppeling ===================== *@
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>SnelStart-koppeling voor facturatie</strong>
+        @if (connection is not null)
+        {
+            <span class="badge @(connection.IsActive ? "bg-success" : "bg-secondary")">
+                @(connection.IsActive ? "Actief" : "Inactief")
+            </span>
+        }
+    </div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(connSuccess))
+        {
+            <div class="alert alert-success py-2">@connSuccess</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(connError))
+        {
+            <div class="alert alert-danger py-2">@connError</div>
+        }
+
+        @if (isLoadingConnection)
+        {
+            <p class="text-muted mb-0">Laden...</p>
+        }
+        else
+        {
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Auth URL</label>
+                    <input class="form-control" @bind="connForm.AuthUrl" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">API Base URL</label>
+                    <input class="form-control" @bind="connForm.ApiBaseUrl" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Naam administratie (vrije tekst)</label>
+                    <input class="form-control" @bind="connForm.AdministrationName" placeholder="Padans B.V." />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">
+                        Maatwerksleutel (ClientKey)
+                        @if (connection?.HasClientKey == true)
+                        {
+                            <span class="text-success">✓ ingesteld</span>
+                        }
+                    </label>
+                    <input class="form-control" type="password" @bind="connForm.ClientKey"
+                           placeholder="@(connection?.HasClientKey == true ? "Laat leeg om te behouden" : "Verplicht")" />
+                </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="connActive" @bind="connForm.IsActive" />
+                        <label class="form-check-label" for="connActive">Actief</label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <button class="btn btn-primary" @onclick="SaveConnectionAsync" disabled="@isSavingConnection">
+                        @(isSavingConnection ? "Opslaan..." : "Opslaan")
+                    </button>
+                    <button class="btn btn-outline-secondary ms-2" @onclick="TestConnectionAsync" disabled="@isTestingConnection">
+                        @(isTestingConnection ? "Testen..." : "Verbinding testen")
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@* ===================== Abonnementen ===================== *@
+<div class="card mb-4">
+    <div class="card-header"><strong>Abonnementen</strong></div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(planSuccess))
+        {
+            <div class="alert alert-success py-2">@planSuccess</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(planError))
+        {
+            <div class="alert alert-danger py-2">@planError</div>
+        }
+
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Naam</th>
+                    <th>Prijs</th>
+                    <th>Interval</th>
+                    <th>Artikelomzetgroep</th>
+                    <th>SnelStart-artikel</th>
+                    <th>Actief</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var plan in plans)
+                {
+                    <tr>
+                        <td>@plan.Name</td>
+                        <td>€ @plan.Price.ToString("0.00")</td>
+                        <td>@(plan.BillingInterval == "Yearly" ? "Jaarlijks" : "Maandelijks")</td>
+                        <td>@(omzetgroepen.FirstOrDefault(o => o.Id == plan.SnelStartArtikelOmzetgroepId)?.Omschrijving ?? "-")</td>
+                        <td>
+                            @if (plan.SnelStartArtikelId.HasValue)
+                            {
+                                <span class="text-success">✓ gepusht</span>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-primary" @onclick="() => PushPlanAsync(plan.Id)" disabled="@isSavingPlan">
+                                    Naar SnelStart pushen
+                                </button>
+                            }
+                        </td>
+                        <td>@(plan.IsActive ? "Ja" : "Nee")</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeletePlanAsync(plan.Id)" disabled="@isSavingPlan">
+                                Verwijderen
+                            </button>
+                        </td>
+                    </tr>
+                }
+                @if (plans.Count == 0 && !isLoadingPlans)
+                {
+                    <tr><td colspan="7" class="text-muted">Nog geen abonnementen.</td></tr>
+                }
+            </tbody>
+        </table>
+
+        <hr />
+
+        <h6>Nieuw abonnement</h6>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Naam</label>
+                <input class="form-control" @bind="newPlan.Name" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Prijs (ex. btw)</label>
+                <input class="form-control" type="number" step="0.01" @bind="newPlan.Price" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Interval</label>
+                <select class="form-select" @bind="newPlan.BillingInterval">
+                    <option value="Monthly">Maandelijks</option>
+                    <option value="Yearly">Jaarlijks</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Artikelomzetgroep</label>
+                <select class="form-select" @bind="newPlanOmzetgroepId">
+                    <option value="@Guid.Empty">-- Kies omzetgroep --</option>
+                    @foreach (var o in omzetgroepen)
+                    {
+                        <option value="@o.Id">@o.Omschrijving</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary" @onclick="CreatePlanAsync" disabled="@isSavingPlan">
+                    @(isSavingPlan ? "Bezig..." : "Toevoegen")
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ===================== Tenant kiezen voor facturatie ===================== *@
+<div class="card mb-4">
+    <div class="card-body">
+        <label class="form-label fw-bold">Tenant</label>
+        @if (isLoadingTenants)
+        {
+            <p class="text-muted mb-0">Tenants laden...</p>
+        }
+        else
+        {
+            <select class="form-select" style="max-width:420px" @bind="selectedTenantId" @bind:after="OnTenantSelectedAsync">
+                <option value="@Guid.Empty">-- Selecteer tenant --</option>
+                @foreach (var tenant in allTenants)
+                {
+                    <option value="@tenant.Id">@tenant.Name</option>
+                }
+            </select>
+        }
+    </div>
+</div>
+
+@if (selectedTenantId != Guid.Empty)
+{
+    <div class="card mb-4">
+        <div class="card-header"><strong>Abonnement &amp; debiteur</strong></div>
+        <div class="card-body">
+            @if (!string.IsNullOrWhiteSpace(tenantSuccess))
+            {
+                <div class="alert alert-success py-2">@tenantSuccess</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(tenantError))
+            {
+                <div class="alert alert-danger py-2">@tenantError</div>
+            }
+
+            @if (isLoadingTenantData)
+            {
+                <p class="text-muted mb-0">Laden...</p>
+            }
+            else
+            {
+                var activeSubscription = tenantSubscriptions.FirstOrDefault(s => s.Status == "Active");
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label">Abonnement</label>
+                        <select class="form-select" @bind="selectedPlanId">
+                            <option value="@Guid.Empty">-- Kies abonnement --</option>
+                            @foreach (var plan in plans.Where(p => p.IsActive))
+                            {
+                                <option value="@plan.Id">@plan.Name (€ @plan.Price.ToString("0.00"))</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <button class="btn btn-primary" @onclick="AssignSubscriptionAsync" disabled="@isSavingTenant">
+                            @(activeSubscription is null ? "Toewijzen" : "Wijzigen")
+                        </button>
+                    </div>
+                </div>
+
+                @if (activeSubscription is not null)
+                {
+                    <p class="text-muted">
+                        Huidig abonnement: <strong>@activeSubscription.SubscriptionPlanName</strong>
+                        (sinds @activeSubscription.StartDateUtc.ToLocalTime().ToString("dd-MM-yyyy"))
+                    </p>
+                }
+
+                <div class="mb-3">
+                    <span class="me-2">Debiteur in SnelStart:</span>
+                    @if (tenantHasDebtorLink)
+                    {
+                        <span class="text-success">✓ gekoppeld</span>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="LinkDebtorAsync" disabled="@isSavingTenant">
+                            Koppelen als debiteur
+                        </button>
+                    }
+                </div>
+
+                <hr />
+
+                <h6>Factuur nu aanmaken</h6>
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label">Sjabloon</label>
+                        <select class="form-select" @bind="selectedSjabloonId">
+                            <option value="@Guid.Empty">-- Kies sjabloon --</option>
+                            @foreach (var s in sjablonen)
+                            {
+                                <option value="@s.Id">@s.Omschrijving</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Omschrijving op de factuurregel</label>
+                        <input class="form-control" @bind="invoiceDescription" placeholder="Abonnement november 2026" />
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-primary" @onclick="CreateInvoiceAsync" disabled="@isSavingTenant">
+                            @(isSavingTenant ? "Bezig..." : "Factuur aanmaken")
+                        </button>
+                    </div>
+                </div>
+
+                <h6>Facturatiegeschiedenis</h6>
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            <th>Datum</th>
+                            <th>Omschrijving</th>
+                            <th>Bedrag</th>
+                            <th>Status</th>
+                            <th>SnelStart verkooporder</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var run in invoiceHistory)
+                        {
+                            <tr>
+                                <td>@run.StartedUtc.ToLocalTime().ToString("dd-MM-yyyy HH:mm")</td>
+                                <td>@run.Description</td>
+                                <td>€ @run.Amount.ToString("0.00")</td>
+                                <td>
+                                    <span class="badge @(run.Status == "Succeeded" ? "bg-success" : "bg-danger")">@run.Status</span>
+                                    @if (run.Status != "Succeeded" && !string.IsNullOrWhiteSpace(run.ErrorMessage))
+                                    {
+                                        <div class="text-danger small">@run.ErrorMessage</div>
+                                    }
+                                </td>
+                                <td>@run.SnelStartVerkoopOrderId</td>
+                            </tr>
+                        }
+                        @if (invoiceHistory.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-muted">Nog geen facturen.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    // Koppeling
+    private SnelStartBillingConnectionViewModel? connection;
+    private UpdateSnelStartBillingConnectionRequestViewModel connForm = new();
+    private bool isLoadingConnection;
+    private bool isSavingConnection;
+    private bool isTestingConnection;
+    private string? connSuccess;
+    private string? connError;
+
+    // Abonnementen
+    private List<SubscriptionPlanViewModel> plans = [];
+    private List<SnelStartOmzetgroepLookupViewModel> omzetgroepen = [];
+    private bool isLoadingPlans;
+    private bool isSavingPlan;
+    private string? planSuccess;
+    private string? planError;
+    private CreateSubscriptionPlanRequestViewModel newPlan = new();
+    private Guid newPlanOmzetgroepId = Guid.Empty;
+
+    // Tenants
+    private IReadOnlyList<TenantViewModel> allTenants = [];
+    private bool isLoadingTenants;
+    private Guid selectedTenantId = Guid.Empty;
+    private bool isLoadingTenantData;
+    private bool isSavingTenant;
+    private string? tenantSuccess;
+    private string? tenantError;
+
+    private List<TenantSubscriptionViewModel> tenantSubscriptions = [];
+    private bool tenantHasDebtorLink;
+    private Guid selectedPlanId = Guid.Empty;
+    private List<SnelStartVerkoopOrderSjabloonLookupViewModel> sjablonen = [];
+    private Guid selectedSjabloonId = Guid.Empty;
+    private string invoiceDescription = string.Empty;
+    private List<SubscriptionInvoiceRunViewModel> invoiceHistory = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadConnectionAsync();
+        await LoadPlansAsync();
+
+        isLoadingTenants = true;
+        try
+        {
+            allTenants = (await BackendApiClient.GetAllTenantsAsync())
+                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Tenantlijst laden mislukt.");
+        }
+        finally { isLoadingTenants = false; }
+    }
+
+    private async Task LoadConnectionAsync()
+    {
+        isLoadingConnection = true;
+        connError = null;
+        try
+        {
+            connection = await BackendApiClient.GetSnelStartBillingConnectionAsync();
+            connForm = connection is null
+                ? new UpdateSnelStartBillingConnectionRequestViewModel()
+                : new UpdateSnelStartBillingConnectionRequestViewModel
+                {
+                    AuthUrl = connection.AuthUrl,
+                    ApiBaseUrl = connection.ApiBaseUrl,
+                    AdministrationName = connection.AdministrationName,
+                    IsActive = connection.IsActive
+                };
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "SnelStart billing-koppeling laden mislukt.");
+            connError = $"Laden mislukt: {ex.Message}";
+        }
+        finally { isLoadingConnection = false; }
+    }
+
+    private async Task SaveConnectionAsync()
+    {
+        connError = null;
+        connSuccess = null;
+        isSavingConnection = true;
+        try
+        {
+            await BackendApiClient.UpdateSnelStartBillingConnectionAsync(connForm);
+            connSuccess = "Koppeling opgeslagen.";
+            await LoadConnectionAsync();
+        }
+        catch (Exception ex)
+        {
+            connError = $"Opslaan mislukt: {ex.Message}";
+        }
+        finally { isSavingConnection = false; }
+    }
+
+    private async Task TestConnectionAsync()
+    {
+        connError = null;
+        connSuccess = null;
+        isTestingConnection = true;
+        try
+        {
+            var result = await BackendApiClient.TestSnelStartBillingConnectionAsync();
+            if (result.Success)
+            {
+                connSuccess = $"Verbinding OK: {result.Message}";
+            }
+            else
+            {
+                connError = $"Verbinding mislukt: {result.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            connError = $"Testen mislukt: {ex.Message}";
+        }
+        finally { isTestingConnection = false; }
+    }
+
+    private async Task LoadPlansAsync()
+    {
+        isLoadingPlans = true;
+        planError = null;
+        try
+        {
+            plans = (await BackendApiClient.GetSubscriptionPlansAsync()).ToList();
+            omzetgroepen = (await BackendApiClient.GetSnelStartArtikelOmzetgroepenAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Abonnementen laden mislukt.");
+            planError = $"Laden mislukt: {ex.Message}";
+        }
+        finally { isLoadingPlans = false; }
+    }
+
+    private async Task CreatePlanAsync()
+    {
+        planError = null;
+        planSuccess = null;
+
+        if (string.IsNullOrWhiteSpace(newPlan.Name) || newPlan.Price <= 0)
+        {
+            planError = "Naam en prijs (groter dan 0) zijn verplicht.";
+            return;
+        }
+
+        isSavingPlan = true;
+        try
+        {
+            newPlan.SnelStartArtikelOmzetgroepId = newPlanOmzetgroepId == Guid.Empty ? null : newPlanOmzetgroepId;
+            await BackendApiClient.CreateSubscriptionPlanAsync(newPlan);
+            planSuccess = "Abonnement aangemaakt.";
+            newPlan = new CreateSubscriptionPlanRequestViewModel();
+            newPlanOmzetgroepId = Guid.Empty;
+            await LoadPlansAsync();
+        }
+        catch (Exception ex)
+        {
+            planError = $"Aanmaken mislukt: {ex.Message}";
+        }
+        finally { isSavingPlan = false; }
+    }
+
+    private async Task PushPlanAsync(Guid id)
+    {
+        planError = null;
+        planSuccess = null;
+        isSavingPlan = true;
+        try
+        {
+            await BackendApiClient.PushSubscriptionPlanToSnelStartAsync(id);
+            planSuccess = "Artikel aangemaakt in SnelStart.";
+            await LoadPlansAsync();
+        }
+        catch (Exception ex)
+        {
+            planError = $"Pushen naar SnelStart mislukt: {ex.Message}";
+        }
+        finally { isSavingPlan = false; }
+    }
+
+    private async Task DeletePlanAsync(Guid id)
+    {
+        planError = null;
+        planSuccess = null;
+        isSavingPlan = true;
+        try
+        {
+            await BackendApiClient.DeleteSubscriptionPlanAsync(id);
+            planSuccess = "Abonnement verwijderd.";
+            await LoadPlansAsync();
+        }
+        catch (Exception ex)
+        {
+            planError = $"Verwijderen mislukt: {ex.Message}";
+        }
+        finally { isSavingPlan = false; }
+    }
+
+    private async Task OnTenantSelectedAsync()
+    {
+        tenantSuccess = null;
+        tenantError = null;
+
+        if (selectedTenantId == Guid.Empty)
+        {
+            return;
+        }
+
+        isLoadingTenantData = true;
+        try
+        {
+            tenantSubscriptions = (await BackendApiClient.GetTenantSubscriptionsAsync(selectedTenantId)).ToList();
+            invoiceHistory = (await BackendApiClient.GetSubscriptionInvoiceHistoryAsync(selectedTenantId)).ToList();
+            sjablonen = (await BackendApiClient.GetSnelStartVerkoopOrderSjablonenAsync()).ToList();
+
+            var tenant = await BackendApiClient.GetTenantAsync(selectedTenantId);
+            tenantHasDebtorLink = tenant?.SnelStartRelatieId.HasValue == true;
+
+            var active = tenantSubscriptions.FirstOrDefault(s => s.Status == "Active");
+            selectedPlanId = active?.SubscriptionPlanId ?? Guid.Empty;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Tenant-facturatiegegevens laden mislukt.");
+            tenantError = $"Laden mislukt: {ex.Message}";
+        }
+        finally { isLoadingTenantData = false; }
+    }
+
+    private async Task AssignSubscriptionAsync()
+    {
+        tenantError = null;
+        tenantSuccess = null;
+
+        if (selectedPlanId == Guid.Empty)
+        {
+            tenantError = "Kies eerst een abonnement.";
+            return;
+        }
+
+        isSavingTenant = true;
+        try
+        {
+            await BackendApiClient.AssignTenantSubscriptionAsync(new AssignTenantSubscriptionRequestViewModel
+            {
+                TenantId = selectedTenantId,
+                SubscriptionPlanId = selectedPlanId
+            });
+            tenantSuccess = "Abonnement toegewezen.";
+            await OnTenantSelectedAsync();
+        }
+        catch (Exception ex)
+        {
+            tenantError = $"Toewijzen mislukt: {ex.Message}";
+        }
+        finally { isSavingTenant = false; }
+    }
+
+    private async Task LinkDebtorAsync()
+    {
+        tenantError = null;
+        tenantSuccess = null;
+        isSavingTenant = true;
+        try
+        {
+            await BackendApiClient.LinkTenantAsSnelStartDebtorAsync(selectedTenantId);
+            tenantHasDebtorLink = true;
+            tenantSuccess = "Tenant gekoppeld als debiteur in SnelStart.";
+        }
+        catch (Exception ex)
+        {
+            tenantError = $"Koppelen mislukt: {ex.Message}";
+        }
+        finally { isSavingTenant = false; }
+    }
+
+    private async Task CreateInvoiceAsync()
+    {
+        tenantError = null;
+        tenantSuccess = null;
+
+        if (selectedPlanId == Guid.Empty)
+        {
+            tenantError = "Kies eerst een abonnement.";
+            return;
+        }
+
+        if (selectedSjabloonId == Guid.Empty)
+        {
+            tenantError = "Kies eerst een sjabloon.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(invoiceDescription))
+        {
+            tenantError = "Vul een omschrijving in.";
+            return;
+        }
+
+        isSavingTenant = true;
+        try
+        {
+            await BackendApiClient.CreateSubscriptionInvoiceAsync(new CreateSubscriptionInvoiceRequestViewModel
+            {
+                TenantId = selectedTenantId,
+                SubscriptionPlanId = selectedPlanId,
+                VerkoopOrderSjabloonId = selectedSjabloonId,
+                Description = invoiceDescription.Trim()
+            });
+            tenantSuccess = "Factuur aangemaakt in SnelStart.";
+            tenantHasDebtorLink = true;
+            invoiceDescription = string.Empty;
+            invoiceHistory = (await BackendApiClient.GetSubscriptionInvoiceHistoryAsync(selectedTenantId)).ToList();
+        }
+        catch (Exception ex)
+        {
+            tenantError = $"Factuur aanmaken mislukt: {ex.Message}";
+        }
+        finally { isSavingTenant = false; }
+    }
+}
