@@ -93,9 +93,13 @@ public sealed class SnelStartBillingClient : ISnelStartBillingClient
 
         var (baseUrl, accessToken, subscriptionKey) = await PrepareCallAsync(cancellationToken);
 
+        // SnelStart staat alleen een numerieke artikelcode toe (ART-0003 "Artikelcode is geen
+        // nummer" bij een tekstwaarde zoals de abonnementsnaam), dus die kan niet de plan-naam zijn.
+        var artikelcode = await GetNextArtikelcodeAsync(baseUrl, accessToken, subscriptionKey, cancellationToken);
+
         var payload = new
         {
-            artikelcode = plan.Name,
+            artikelcode,
             omschrijving = plan.Name,
             artikelOmzetgroep = new { id = plan.SnelStartArtikelOmzetgroepId.Value },
             verkoopprijs = plan.Price
@@ -385,6 +389,25 @@ public sealed class SnelStartBillingClient : ISnelStartBillingClient
         }
 
         return accessToken;
+    }
+
+    private async Task<string> GetNextArtikelcodeAsync(
+        string baseUrl,
+        string accessToken,
+        string subscriptionKey,
+        CancellationToken cancellationToken)
+    {
+        var items = await GetItemsAsync($"{baseUrl}/artikelen?$top=500", accessToken, subscriptionKey, cancellationToken);
+
+        var highestExistingCode = items
+            .Select(item => TryGetString(item, "artikelcode"))
+            .Select(code => int.TryParse(code, out var number) ? number : (int?)null)
+            .Where(number => number.HasValue)
+            .Select(number => number!.Value)
+            .DefaultIfEmpty(100)
+            .Max();
+
+        return (highestExistingCode + 1).ToString();
     }
 
     private static string NormalizeApiBaseUrl(string value)
