@@ -26,6 +26,7 @@ public sealed class MyPosTransactionsController : ControllerBase
         Guid tenantId,
         [FromQuery] DateTime fromUtc,
         [FromQuery] DateTime toUtc,
+        [FromQuery] bool includeExported,
         CancellationToken cancellationToken)
     {
         if (fromUtc == default || toUtc == default || toUtc <= fromUtc)
@@ -37,6 +38,7 @@ public sealed class MyPosTransactionsController : ControllerBase
             tenantId,
             DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc),
             DateTime.SpecifyKind(toUtc, DateTimeKind.Utc),
+            includeExported,
             cancellationToken);
 
         return Ok(result);
