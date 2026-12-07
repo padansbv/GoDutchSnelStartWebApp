@@ -736,12 +736,14 @@ public sealed class BackendApiClient : IBackendApiClient
         Guid tenantId,
         DateTime fromUtc,
         DateTime toUtc,
+        bool includeExported = false,
         CancellationToken cancellationToken = default)
     {
         var url =
             $"api/tenants/{tenantId}/mypos/transactions" +
             $"?fromUtc={Uri.EscapeDataString(fromUtc.ToUniversalTime().ToString("O"))}" +
-            $"&toUtc={Uri.EscapeDataString(toUtc.ToUniversalTime().ToString("O"))}";
+            $"&toUtc={Uri.EscapeDataString(toUtc.ToUniversalTime().ToString("O"))}" +
+            $"&includeExported={includeExported}";
 
         _logger.LogInformation(
             "myPOS raw transacties ophalen via {Url}",

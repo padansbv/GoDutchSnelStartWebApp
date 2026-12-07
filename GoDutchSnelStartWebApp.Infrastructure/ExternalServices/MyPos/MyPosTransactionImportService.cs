@@ -279,9 +279,16 @@ public sealed class MyPosTransactionImportService : IMyPosTransactionImportServi
         Guid tenantId,
         DateTime fromUtc,
         DateTime toUtc,
+        bool includeExported = false,
         CancellationToken cancellationToken = default)
     {
         var transactions = await _rawTransactionRepository.GetByTenantAsync(tenantId, fromUtc, toUtc, cancellationToken);
+
+        if (!includeExported)
+        {
+            transactions = transactions.Where(t => !t.IsExported).ToList();
+        }
+
         return transactions.Select(MapToDto).ToList();
     }
 

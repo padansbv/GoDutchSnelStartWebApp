@@ -1007,7 +1007,8 @@
             var rawTask = BackendApiClient.GetMyPosRawTransactionsAsync(
                 TenantId,
                 fromUtc,
-                toUtc);
+                toUtc,
+                includeExported);
 
             var totalsTask = BackendApiClient.GetMyPosTransactionTotalsAsync(
                 TenantId,
@@ -1082,7 +1083,7 @@
 
         try
         {
-            rawTransactions = (await BackendApiClient.GetMyPosRawTransactionsAsync(TenantId, fromUtc, toUtc)).ToList();
+            rawTransactions = (await BackendApiClient.GetMyPosRawTransactionsAsync(TenantId, fromUtc, toUtc, includeExported)).ToList();
         }
         catch (Exception ex)
         {

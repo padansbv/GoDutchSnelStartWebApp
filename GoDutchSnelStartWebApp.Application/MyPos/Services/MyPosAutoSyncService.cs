@@ -159,7 +159,8 @@ public sealed class MyPosAutoSyncService : IMyPosAutoSyncService
         DateTime toUtc,
         CancellationToken cancellationToken)
     {
-        var transactions = await _importService.GetRawTransactionsAsync(tenantId, fromUtc, toUtc, cancellationToken);
+        var transactions = await _importService.GetRawTransactionsAsync(
+            tenantId, fromUtc, toUtc, includeExported: true, cancellationToken);
 
         if (transactions.Count == 0)
         {

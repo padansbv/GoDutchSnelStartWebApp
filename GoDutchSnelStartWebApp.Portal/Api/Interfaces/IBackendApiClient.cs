@@ -149,6 +149,7 @@ public interface IBackendApiClient
         Guid tenantId,
         DateTime fromUtc,
         DateTime toUtc,
+        bool includeExported = false,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<MyPosTransactionTotalViewModel>> GetMyPosTransactionTotalsAsync(
