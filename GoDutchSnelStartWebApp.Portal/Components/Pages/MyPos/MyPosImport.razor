@@ -679,7 +679,7 @@
                 @foreach (var transaction in PagedRawTransactions)
                 {
                     <tr>
-                        <td>@transaction.TransactionUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                        <td>@ToLocalTime(transaction.TransactionUtc).ToString("yyyy-MM-dd HH:mm:ss")</td>
                         <td><strong>@transaction.TransactionType</strong></td>
                         <td>@transaction.Description</td>
                         <td>@transaction.PaymentReference</td>
@@ -1135,6 +1135,9 @@
             .AddMinutes(time.Value.Minute)
             .AddSeconds(time.Value.Second);
     }
+
+    private static DateTime ToLocalTime(DateTime utc) =>
+        DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
 
     private static string Mask(string value)
     {
