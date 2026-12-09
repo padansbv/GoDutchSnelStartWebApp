@@ -11,33 +11,6 @@
 
 <PageTitle>GoDutch synchronisatie</PageTitle>
 
-<style>
-    /* Laat van het native datumveld alleen het kalender-icoon zien; de datum zelf
-       wordt getoond in het ernaast staande tekstveld (altijd dd-mm-jjjj, ongeacht
-       de OS-/browserlocale van de native date-picker). */
-    .date-picker-trigger {
-        background: #fff;
-        border-left: 0;
-    }
-
-    .date-picker-trigger input[type="date"] {
-        width: 2.25rem;
-        padding: 0;
-        color: transparent;
-        background: transparent;
-    }
-
-    .date-picker-trigger input[type="date"]::-webkit-datetime-edit,
-    .date-picker-trigger input[type="date"]::-webkit-inner-spin-button {
-        display: none;
-    }
-
-    .date-picker-trigger input[type="date"]::-webkit-calendar-picker-indicator {
-        opacity: 1;
-        cursor: pointer;
-    }
-</style>
-
 <div class="d-flex align-items-center justify-content-between mb-2">
     <h1 class="mb-0">GoDutch synchronisatie</h1>
     <button class="btn btn-outline-secondary btn-sm" @onclick="LoadAsync" disabled="@isLoading">
@@ -51,9 +24,8 @@
 <p class="text-muted small">
     <strong>Nu synchroniseren</strong> haalt alleen transacties op sinds de laatste synchronisatie (of de
     laatste 30 dagen als er nog nooit gesynchroniseerd is) en exporteert ze direct naar SnelStart — bedoeld
-    voor de normale, regelmatige bijwerking. <strong>Periode ophalen</strong> is voor een zelfgekozen periode
-    (bijv. een backfill of correctie): u ziet eerst een voorbeeld van de gevonden transacties, en exporteert
-    die pas na controle naar SnelStart.
+    voor de normale, regelmatige bijwerking. Voor een zelfgekozen periode (bijv. een backfill of correctie)
+    gebruikt u <a href="godutch/import">GoDutch transacties ophalen</a>.
 </p>
 
 @if (!string.IsNullOrWhiteSpace(pageError))
@@ -92,11 +64,6 @@ else
                             @onclick="() => ToggleSettings(row)"
                             disabled="@(row.Link is null)">
                         @(row.ShowSettings ? "Instellingen verbergen" : "Instellingen")
-                    </button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => TogglePeriodPicker(row)"
-                            disabled="@(!row.BankAccount.IsActive)">
-                        @(row.ShowPeriodPicker ? "Periode verbergen" : "Periode ophalen")
                     </button>
                     <button class="btn btn-sm btn-primary"
                             @onclick="() => SyncNowAsync(row)"
@@ -171,99 +138,6 @@ else
                 {
                     <div class="alert @(row.ActionSuccess ? "alert-success" : "alert-danger") mt-3 mb-0 py-2">
                         @row.ActionMessage
-                    </div>
-                }
-
-                @if (row.ShowPeriodPicker)
-                {
-                    <hr />
-                    <div class="row g-3 align-items-end">
-                        <div class="col-md-4">
-                            <label class="form-label">Vanaf</label>
-                            <div class="input-group">
-                                <input type="text" class="form-control" placeholder="dd-mm-jjjj"
-                                       value="@row.PeriodFrom.ToString("dd-MM-yyyy")"
-                                       @onchange="e => OnPeriodFromTextChanged(row, e)" />
-                                <span class="input-group-text date-picker-trigger p-0">
-                                    <input type="date" class="form-control border-0"
-                                           value="@row.PeriodFrom.ToString("yyyy-MM-dd")"
-                                           @onchange="e => OnPeriodFromTextChanged(row, e, isoFormat: true)" />
-                                </span>
-                            </div>
-                            @if (row.PeriodFromError is not null)
-                            {
-                                <div class="form-text text-danger">@row.PeriodFromError</div>
-                            }
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Tot en met</label>
-                            <div class="input-group">
-                                <input type="text" class="form-control" placeholder="dd-mm-jjjj"
-                                       value="@row.PeriodTo.ToString("dd-MM-yyyy")"
-                                       @onchange="e => OnPeriodToTextChanged(row, e)" />
-                                <span class="input-group-text date-picker-trigger p-0">
-                                    <input type="date" class="form-control border-0"
-                                           value="@row.PeriodTo.ToString("yyyy-MM-dd")"
-                                           @onchange="e => OnPeriodToTextChanged(row, e, isoFormat: true)" />
-                                </span>
-                            </div>
-                            @if (row.PeriodToError is not null)
-                            {
-                                <div class="form-text text-danger">@row.PeriodToError</div>
-                            }
-                        </div>
-                        <div class="col-md-4">
-                            <button class="btn btn-outline-success w-100"
-                                    @onclick="() => PreviewPeriodAsync(row)"
-                                    disabled="@(row.IsSyncing || row.PeriodTo < row.PeriodFrom || row.PeriodFromError is not null || row.PeriodToError is not null)">
-                                @(row.IsSyncing ? "Bezig..." : "Transacties ophalen (voorbeeld)")
-                            </button>
-                        </div>
-                        <div class="col-12 form-text">
-                            Haalt GoDutch-transacties op tussen deze twee datums (tot en met het einde van de laatste dag)
-                            ter controle, zonder ze al naar SnelStart te exporteren.
-                        </div>
-
-                        @if (row.PreviewTransactions is not null)
-                        {
-                            <div class="col-12">
-                                @if (row.PreviewTransactions.Count == 0)
-                                {
-                                    <div class="alert alert-secondary py-2 mb-0">Geen transacties gevonden in deze periode.</div>
-                                }
-                                else
-                                {
-                                    <div class="table-responsive">
-                                        <table class="table table-sm align-middle mb-2">
-                                            <thead>
-                                                <tr>
-                                                    <th>Datum</th>
-                                                    <th>Omschrijving</th>
-                                                    <th class="text-end">Bedrag</th>
-                                                    <th class="text-end">Saldo na</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach (var tx in row.PreviewTransactions)
-                                                {
-                                                    <tr>
-                                                        <td>@(tx.BookingDate?.ToString("dd-MM-yyyy") ?? "-")</td>
-                                                        <td>@tx.Description</td>
-                                                        <td class="text-end">@tx.Amount.ToString("N2")</td>
-                                                        <td class="text-end">@(tx.BalanceAfter?.ToString("N2") ?? "-")</td>
-                                                    </tr>
-                                                }
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                    <button class="btn btn-success"
-                                            @onclick="() => ExportPeriodAsync(row)"
-                                            disabled="@row.IsSyncing">
-                                        @(row.IsSyncing ? "Bezig..." : $"{row.PreviewTransactions.Count} transacties exporteren naar SnelStart")
-                                    </button>
-                                }
-                            </div>
-                        }
                     </div>
                 }
 
@@ -414,121 +288,6 @@ else
         }
     }
 
-    private void TogglePeriodPicker(SyncRow row)
-    {
-        row.ShowPeriodPicker = !row.ShowPeriodPicker;
-        row.ActionMessage = null;
-    }
-
-    private static void OnPeriodFromTextChanged(SyncRow row, ChangeEventArgs e, bool isoFormat = false)
-    {
-        if (DateTime.TryParseExact(
-                e.Value?.ToString(),
-                isoFormat ? "yyyy-MM-dd" : "dd-MM-yyyy",
-                System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,
-                out var parsed))
-        {
-            row.PeriodFrom = parsed;
-            row.PeriodFromError = null;
-        }
-        else if (!isoFormat)
-        {
-            row.PeriodFromError = "Ongeldige datum. Gebruik het formaat dd-mm-jjjj.";
-        }
-    }
-
-    private static void OnPeriodToTextChanged(SyncRow row, ChangeEventArgs e, bool isoFormat = false)
-    {
-        if (DateTime.TryParseExact(
-                e.Value?.ToString(),
-                isoFormat ? "yyyy-MM-dd" : "dd-MM-yyyy",
-                System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,
-                out var parsed))
-        {
-            row.PeriodTo = parsed;
-            row.PeriodToError = null;
-        }
-        else if (!isoFormat)
-        {
-            row.PeriodToError = "Ongeldige datum. Gebruik het formaat dd-mm-jjjj.";
-        }
-    }
-
-    private (DateTime fromUtc, DateTime toUtc) GetPeriodUtc(SyncRow row) => (
-        DateTime.SpecifyKind(row.PeriodFrom.Date, DateTimeKind.Utc),
-        DateTime.SpecifyKind(row.PeriodTo.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc));
-
-    private async Task PreviewPeriodAsync(SyncRow row)
-    {
-        if (row.PeriodTo < row.PeriodFrom) return;
-
-        row.IsSyncing = true;
-        row.ActionMessage = null;
-        row.PreviewTransactions = null;
-
-        try
-        {
-            var tenantId = Session.TenantId ?? TenantOptions.Value.TenantId;
-            var (fromUtc, toUtc) = GetPeriodUtc(row);
-
-            var transactions = await BackendApiClient.PreviewGoDutchTransactionsAsync(
-                tenantId, row.BankAccount.Id, fromUtc, toUtc);
-
-            row.PreviewTransactions = transactions.ToList();
-            row.ActionSuccess = true;
-            row.ActionMessage = $"{transactions.Count} transacties gevonden ({row.PeriodFrom:dd-MM-yyyy} t/m {row.PeriodTo:dd-MM-yyyy}). Nog niet geëxporteerd naar SnelStart.";
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Preview van GoDutch-transacties mislukt voor bankrekening {BankAccountId}.", row.BankAccount.Id);
-            row.ActionSuccess = false;
-            row.ActionMessage = $"Ophalen mislukt: {ex.Message}";
-        }
-        finally
-        {
-            row.IsSyncing = false;
-        }
-    }
-
-    private async Task ExportPeriodAsync(SyncRow row)
-    {
-        row.IsSyncing = true;
-        row.ActionMessage = null;
-
-        try
-        {
-            var tenantId = Session.TenantId ?? TenantOptions.Value.TenantId;
-            var (fromUtc, toUtc) = GetPeriodUtc(row);
-
-            var result = await BackendApiClient.ForceResyncAsync(tenantId, row.BankAccount.Id, fromUtc, toUtc);
-
-            row.ActionSuccess = result.Status != "Failed";
-            row.ActionMessage = result.Status switch
-            {
-                "Succeeded" => $"Geëxporteerd naar SnelStart: {result.ExportTransactionCount} transacties verwerkt ({row.PeriodFrom:dd-MM-yyyy} t/m {row.PeriodTo:dd-MM-yyyy}).",
-                "Skipped" => result.Message,
-                _ => $"Exporteren mislukt: {result.Message}"
-            };
-
-            row.PreviewTransactions = null;
-
-            var newStatus = await BackendApiClient.GetSyncStatusAsync(tenantId, row.BankAccount.Id);
-            row.SyncStatus = newStatus;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Exporteren naar SnelStart mislukt voor bankrekening {BankAccountId}.", row.BankAccount.Id);
-            row.ActionSuccess = false;
-            row.ActionMessage = $"Exporteren mislukt: {ex.Message}";
-        }
-        finally
-        {
-            row.IsSyncing = false;
-        }
-    }
-
     private async Task SaveSettingsAsync(SyncRow row)
     {
         if (row.Link is null) return;
@@ -592,17 +351,10 @@ else
         public string? SnelStartAdminName { get; set; }
 
         public bool ShowSettings { get; set; }
-        public bool ShowPeriodPicker { get; set; }
         public bool IsSyncing { get; set; }
         public bool IsSaving { get; set; }
         public string? ActionMessage { get; set; }
         public bool ActionSuccess { get; set; }
-
-        public DateTime PeriodFrom { get; set; } = DateTime.Today.AddDays(-30);
-        public DateTime PeriodTo { get; set; } = DateTime.Today;
-        public string? PeriodFromError { get; set; }
-        public string? PeriodToError { get; set; }
-        public List<BankTransactionViewModel>? PreviewTransactions { get; set; }
 
         public bool EditAutoSyncEnabled { get; set; } = true;
         public int EditIntervalMinutes { get; set; } = 15;
