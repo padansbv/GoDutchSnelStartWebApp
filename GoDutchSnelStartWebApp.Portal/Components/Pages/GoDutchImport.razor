@@ -1,0 +1,417 @@
+@page "/godutch/import"
+
+@using GoDutchSnelStartWebApp.Portal.Configuration
+@using GoDutchSnelStartWebApp.Portal.Models
+@using GoDutchSnelStartWebApp.Portal.Components.Shared
+@using Microsoft.Extensions.Options
+
+@inject IBackendApiClient BackendApiClient
+@inject IOptions<PortalTenantOptions> TenantOptions
+@inject ILogger<GoDutchImport> Logger
+@inject AppSession Session
+
+<PageTitle>GoDutch transacties ophalen</PageTitle>
+
+<ProgressOverlay Visible="@showProgress"
+                 Title="@progressTitle"
+                 Message="@progressMessage"
+                 Detail="@progressDetail"
+                 ProgressPercentage="@progressPercentage" />
+
+<style>
+    .date-picker-trigger {
+        background: #fff;
+        border-left: 0;
+    }
+
+    .date-picker-trigger input[type="date"] {
+        width: 2.25rem;
+        padding: 0;
+        color: transparent;
+        background: transparent;
+    }
+
+    .date-picker-trigger input[type="date"]::-webkit-datetime-edit,
+    .date-picker-trigger input[type="date"]::-webkit-inner-spin-button {
+        display: none;
+    }
+
+    .date-picker-trigger input[type="date"]::-webkit-calendar-picker-indicator {
+        opacity: 1;
+        cursor: pointer;
+    }
+</style>
+
+<div class="d-flex align-items-center justify-content-between mb-2">
+    <h1 class="mb-0">GoDutch transacties ophalen</h1>
+    <button class="btn btn-outline-secondary btn-sm" @onclick="LoadAsync" disabled="@isLoading">
+        @(isLoading ? "Laden..." : "Vernieuwen")
+    </button>
+</div>
+
+<p class="text-muted">
+    Kies per bankrekening een periode (bijv. een backfill of correctie). U ziet eerst een voorbeeld
+    van de gevonden transacties en exporteert die pas na controle naar SnelStart. Voor de normale,
+    regelmatige bijwerking gebruikt u "Nu synchroniseren" op <a href="godutch/sync">Sync &amp; instellingen</a>.
+</p>
+
+@if (!string.IsNullOrWhiteSpace(pageError))
+{
+    <div class="alert alert-danger">@pageError</div>
+}
+
+@if (isLoading)
+{
+    <p class="text-muted">Laden...</p>
+}
+else if (rows.Count == 0)
+{
+    <div class="alert alert-info">Geen bankrekeningen gevonden voor uw account.</div>
+}
+else
+{
+    @foreach (var row in rows)
+    {
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <div>
+                    <span class="fw-bold font-monospace">@row.BankAccount.Iban</span>
+                    <span class="ms-2 text-muted">@row.BankAccount.AccountName</span>
+                    @if (!string.IsNullOrWhiteSpace(row.SnelStartAdminName))
+                    {
+                        <span class="badge bg-info text-dark ms-2">@row.SnelStartAdminName</span>
+                    }
+                    @if (!row.BankAccount.IsActive)
+                    {
+                        <span class="badge bg-secondary ms-2">Inactief</span>
+                    }
+                </div>
+            </div>
+
+            <div class="card-body">
+                @if (!string.IsNullOrWhiteSpace(row.ActionMessage))
+                {
+                    <div class="alert @(row.ActionSuccess ? "alert-success" : "alert-danger") mb-3 py-2">
+                        @row.ActionMessage
+                    </div>
+                }
+
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label">Vanaf</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" placeholder="dd-mm-jjjj"
+                                   value="@row.PeriodFrom.ToString("dd-MM-yyyy")"
+                                   @onchange="e => OnPeriodFromTextChanged(row, e)" />
+                            <span class="input-group-text date-picker-trigger p-0">
+                                <input type="date" class="form-control border-0"
+                                       value="@row.PeriodFrom.ToString("yyyy-MM-dd")"
+                                       @onchange="e => OnPeriodFromTextChanged(row, e, isoFormat: true)" />
+                            </span>
+                        </div>
+                        @if (row.PeriodFromError is not null)
+                        {
+                            <div class="form-text text-danger">@row.PeriodFromError</div>
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Tot en met</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" placeholder="dd-mm-jjjj"
+                                   value="@row.PeriodTo.ToString("dd-MM-yyyy")"
+                                   @onchange="e => OnPeriodToTextChanged(row, e)" />
+                            <span class="input-group-text date-picker-trigger p-0">
+                                <input type="date" class="form-control border-0"
+                                       value="@row.PeriodTo.ToString("yyyy-MM-dd")"
+                                       @onchange="e => OnPeriodToTextChanged(row, e, isoFormat: true)" />
+                            </span>
+                        </div>
+                        @if (row.PeriodToError is not null)
+                        {
+                            <div class="form-text text-danger">@row.PeriodToError</div>
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-success w-100"
+                                @onclick="() => PreviewPeriodAsync(row)"
+                                disabled="@(row.IsBusy || !row.BankAccount.IsActive || row.PeriodTo < row.PeriodFrom || row.PeriodFromError is not null || row.PeriodToError is not null)">
+                            @(row.IsBusy ? "Bezig met ophalen..." : "Transacties ophalen (voorbeeld)")
+                        </button>
+                    </div>
+                    <div class="col-12 form-text">
+                        Haalt GoDutch-transacties op tussen deze twee datums (tot en met het einde van de laatste dag)
+                        ter controle, zonder ze al naar SnelStart te exporteren.
+                    </div>
+                </div>
+
+                @if (row.PreviewTransactions is not null)
+                {
+                    <div class="mt-3">
+                        @if (row.PreviewTransactions.Count == 0)
+                        {
+                            <div class="alert alert-secondary py-2 mb-0">Geen transacties gevonden in deze periode.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle mb-2">
+                                    <thead>
+                                        <tr>
+                                            <th>Datum</th>
+                                            <th>Omschrijving</th>
+                                            <th class="text-end">Bedrag</th>
+                                            <th class="text-end">Saldo na</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var tx in row.PreviewTransactions)
+                                        {
+                                            <tr>
+                                                <td>@(tx.BookingDate?.ToString("dd-MM-yyyy") ?? "-")</td>
+                                                <td>@tx.Description</td>
+                                                <td class="text-end">@tx.Amount.ToString("N2")</td>
+                                                <td class="text-end">@(tx.BalanceAfter?.ToString("N2") ?? "-")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            <button class="btn btn-success"
+                                    @onclick="() => ExportPeriodAsync(row)"
+                                    disabled="@row.IsBusy">
+                                @(row.IsBusy ? "Bezig met exporteren..." : $"{row.PreviewTransactions.Count} transacties exporteren naar SnelStart")
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<ImportRow> rows = [];
+    private bool isLoading;
+    private string? pageError;
+
+    private bool showProgress;
+    private string progressTitle = "Bezig...";
+    private string progressMessage = string.Empty;
+    private string progressDetail = string.Empty;
+    private int progressPercentage;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        pageError = null;
+        rows = [];
+
+        try
+        {
+            var tenantId = Session.TenantId ?? TenantOptions.Value.TenantId;
+            var bankAccounts = await BackendApiClient.GetBankAccountsAsync(tenantId);
+
+            List<SnelStartAdministrationViewModel> administrations = [];
+            try
+            {
+                administrations = (await BackendApiClient.GetSnelStartAdministrationsByTenantAsync(tenantId)).ToList();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "SnelStart administraties ophalen mislukt voor tenant {TenantId}", tenantId);
+            }
+
+            var loadTasks = bankAccounts.Select(async ba =>
+            {
+                var link = await BackendApiClient.GetBankAccountSnelStartLinkByBankAccountIdAsync(ba.Id);
+                var admin = link is not null
+                    ? administrations.FirstOrDefault(a => a.Id == link.SnelStartAdministrationId)
+                    : null;
+                return new ImportRow
+                {
+                    BankAccount = ba,
+                    SnelStartAdminName = admin?.NameSnelStartAdministration ?? admin?.Name
+                };
+            });
+
+            rows = (await Task.WhenAll(loadTasks))
+                .OrderBy(r => r.BankAccount.AccountName)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "GoDutch import overzicht laden mislukt.");
+            pageError = $"Laden mislukt: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static void OnPeriodFromTextChanged(ImportRow row, ChangeEventArgs e, bool isoFormat = false)
+    {
+        if (DateTime.TryParseExact(
+                e.Value?.ToString(),
+                isoFormat ? "yyyy-MM-dd" : "dd-MM-yyyy",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out var parsed))
+        {
+            row.PeriodFrom = parsed;
+            row.PeriodFromError = null;
+        }
+        else if (!isoFormat)
+        {
+            row.PeriodFromError = "Ongeldige datum. Gebruik het formaat dd-mm-jjjj.";
+        }
+    }
+
+    private static void OnPeriodToTextChanged(ImportRow row, ChangeEventArgs e, bool isoFormat = false)
+    {
+        if (DateTime.TryParseExact(
+                e.Value?.ToString(),
+                isoFormat ? "yyyy-MM-dd" : "dd-MM-yyyy",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out var parsed))
+        {
+            row.PeriodTo = parsed;
+            row.PeriodToError = null;
+        }
+        else if (!isoFormat)
+        {
+            row.PeriodToError = "Ongeldige datum. Gebruik het formaat dd-mm-jjjj.";
+        }
+    }
+
+    private static (DateTime fromUtc, DateTime toUtc) GetPeriodUtc(ImportRow row) => (
+        DateTime.SpecifyKind(row.PeriodFrom.Date, DateTimeKind.Utc),
+        DateTime.SpecifyKind(row.PeriodTo.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc));
+
+    private async Task PreviewPeriodAsync(ImportRow row)
+    {
+        if (row.PeriodTo < row.PeriodFrom) return;
+
+        row.IsBusy = true;
+        row.ActionMessage = null;
+        row.PreviewTransactions = null;
+
+        showProgress = true;
+        progressTitle = "GoDutch transacties ophalen";
+        await SetProgressAsync(10, "Periode controleren...", $"{row.PeriodFrom:dd-MM-yyyy} t/m {row.PeriodTo:dd-MM-yyyy}");
+
+        try
+        {
+            var tenantId = Session.TenantId ?? TenantOptions.Value.TenantId;
+            var (fromUtc, toUtc) = GetPeriodUtc(row);
+
+            await SetProgressAsync(40, "Transacties ophalen bij GoDutch...", $"Bankrekening {row.BankAccount.Iban}");
+
+            var transactions = await BackendApiClient.PreviewGoDutchTransactionsAsync(
+                tenantId, row.BankAccount.Id, fromUtc, toUtc);
+
+            await SetProgressAsync(90, "Resultaten verwerken...");
+
+            row.PreviewTransactions = transactions.ToList();
+            row.ActionSuccess = true;
+            row.ActionMessage = $"{transactions.Count} transacties gevonden ({row.PeriodFrom:dd-MM-yyyy} t/m {row.PeriodTo:dd-MM-yyyy}). Nog niet geëxporteerd naar SnelStart.";
+
+            await SetProgressAsync(100, "Klaar.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Preview van GoDutch-transacties mislukt voor bankrekening {BankAccountId}.", row.BankAccount.Id);
+            row.ActionSuccess = false;
+            row.ActionMessage = $"Ophalen mislukt: {ex.Message}";
+        }
+        finally
+        {
+            row.IsBusy = false;
+            await Task.Delay(300);
+            HideProgress();
+        }
+    }
+
+    private async Task ExportPeriodAsync(ImportRow row)
+    {
+        row.IsBusy = true;
+        row.ActionMessage = null;
+
+        showProgress = true;
+        progressTitle = "Exporteren naar SnelStart";
+        await SetProgressAsync(10, "Periode controleren...", $"{row.PeriodFrom:dd-MM-yyyy} t/m {row.PeriodTo:dd-MM-yyyy}");
+
+        try
+        {
+            var tenantId = Session.TenantId ?? TenantOptions.Value.TenantId;
+            var (fromUtc, toUtc) = GetPeriodUtc(row);
+
+            await SetProgressAsync(40, "Transacties exporteren naar SnelStart...", $"Bankrekening {row.BankAccount.Iban}");
+
+            var result = await BackendApiClient.ForceResyncAsync(tenantId, row.BankAccount.Id, fromUtc, toUtc);
+
+            await SetProgressAsync(90, "Status verversen...");
+
+            row.ActionSuccess = result.Status != "Failed";
+            row.ActionMessage = result.Status switch
+            {
+                "Succeeded" => $"Geëxporteerd naar SnelStart: {result.ExportTransactionCount} transacties verwerkt ({row.PeriodFrom:dd-MM-yyyy} t/m {row.PeriodTo:dd-MM-yyyy}).",
+                "Skipped" => result.Message,
+                _ => $"Exporteren mislukt: {result.Message}"
+            };
+
+            row.PreviewTransactions = null;
+
+            await SetProgressAsync(100, "Klaar.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Exporteren naar SnelStart mislukt voor bankrekening {BankAccountId}.", row.BankAccount.Id);
+            row.ActionSuccess = false;
+            row.ActionMessage = $"Exporteren mislukt: {ex.Message}";
+        }
+        finally
+        {
+            row.IsBusy = false;
+            await Task.Delay(300);
+            HideProgress();
+        }
+    }
+
+    private async Task SetProgressAsync(int percentage, string message, string? detail = null)
+    {
+        progressPercentage = Math.Clamp(percentage, 0, 100);
+        progressMessage = message;
+        progressDetail = detail ?? string.Empty;
+
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(75);
+    }
+
+    private void HideProgress()
+    {
+        showProgress = false;
+        progressPercentage = 0;
+        progressMessage = string.Empty;
+        progressDetail = string.Empty;
+    }
+
+    private sealed class ImportRow
+    {
+        public BankAccountViewModel BankAccount { get; set; } = new();
+        public string? SnelStartAdminName { get; set; }
+
+        public bool IsBusy { get; set; }
+        public string? ActionMessage { get; set; }
+        public bool ActionSuccess { get; set; }
+
+        public DateTime PeriodFrom { get; set; } = DateTime.Today.AddDays(-30);
+        public DateTime PeriodTo { get; set; } = DateTime.Today;
+        public string? PeriodFromError { get; set; }
+        public string? PeriodToError { get; set; }
+        public List<BankTransactionViewModel>? PreviewTransactions { get; set; }
+    }
+}
