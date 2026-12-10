@@ -7,6 +7,8 @@ public sealed class GoDutchPartnerConnectionTestDto
     /// <summary>Welke stap faalde of slaagde: "config", "token" of "partners/me".</summary>
     public string Stage { get; init; } = string.Empty;
 
+    public string? ApiBaseUrl { get; init; }
+
     public int? StatusCode { get; init; }
 
     public string? Message { get; init; }
@@ -15,6 +17,11 @@ public sealed class GoDutchPartnerConnectionTestDto
 
     public DateTimeOffset? TokenExpiresAtUtc { get; init; }
 
-    /// <summary>Ruwe JSON van GET /api/v2/partners/me (vorm nog niet gedocumenteerd).</summary>
-    public string? PartnerProfileJson { get; init; }
+    public string? PartnerName { get; init; }
+
+    /// <summary>Bv. "INTEGRATION".</summary>
+    public string? PartnerType { get; init; }
+
+    /// <summary>Bv. ["onboarding"]. Bepaalt welke endpoints het partneraccount mag gebruiken.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = Array.Empty<string>();
 }
