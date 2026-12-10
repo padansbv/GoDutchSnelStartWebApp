@@ -68,7 +68,19 @@ Alle SnelStart-verbruikers (`ConnectionTestService`, `SnelStartLookupService`, `
 ## GoDutch-authenticatie (v1 → v2 in overgang)
 
 - **v1 (huidig in productie):** Basic Auth per tenant via `TenantGoDutchConnection` (Username + DPAPI-versleuteld wachtwoord).
-- **v2 (in opbouw):** OAuth2 client_credentials tegen `POST {ApiBaseUrl}/api/v2/oauth/token/`. Eén Padans-partneraccount; `GoDutchGlobal:ClientId` / `ClientSecret` / `ApiBaseUrl` (standaard `https://backend.godutch.com`) **alleen** in `appsettings.Production.json`. `GoDutchAccessTokenProvider` (singleton) cachet tokens per partner/manager_key. Partnertoken = onboardings/webhooks/managers; bank-endpoints vereisen een manager-scoped token (`manager_key`, per tenant via managed integration — nog te bouwen). Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only). Koppel-flow per tenant: `api/tenants/{id}/godutch-v2` (status, `POST onboarding`, `POST onboarding/refresh-status`; beheerder-only) — maakt zo nodig een manager aan (key direct opgeslagen) en start een onboarding met manager-token. `GoDutchManagerKeyRefreshBackgroundWorker` probeert dagelijks alle actieve keys te vernieuwen (400 = nog niet aan de beurt, 404 = verlopen → status Expired). API-kennis: `docs/GoDutchPartnerApiV2.md`.
+- **v2 (in opbouw):** OAuth2 client_credentials tegen `POST {ApiBaseUrl}/api/v2/oauth/token/`. Eén Padans-partneraccount; `GoDutchGlobal:ClientId` / `ClientSecret` / `ApiBaseUrl` (standaard `https://backend.godutch.com`, acceptance `https://backend.acceptance.godutch.com`) **alleen** in `appsettings.Production.json`. `GoDutchAccessTokenProvider` (singleton) cachet tokens per partner/manager_key. Partnertoken = onboardings/webhooks/managers; bank-endpoints vereisen een manager-scoped token (`manager_key` per tenant, opgeslagen in `TenantGoDutchManagedIntegration`).
+  - Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only, read-only).
+  - Koppel-flow per tenant: `api/tenants/{id}/godutch-v2` (status, `POST onboarding`, `POST onboarding/refresh-status`; beheerder-only) — maakt zo nodig een manager aan (key direct opgeslagen) en start een onboarding met manager-token. In de Portal: kaart "GoDutch v2-koppeling" op de Bankaccounts-pagina (alleen Beheerder).
+  - `GoDutchManagerKeyRefreshBackgroundWorker` probeert dagelijks alle actieve keys te vernieuwen (400 = nog niet aan de beurt, 404 = verlopen → status Expired).
+  - `GoDutchApiException` / `GoDutchAuthenticationException` worden door `ApiExceptionMiddleware` als 502 teruggegeven.
+  - **Stand (2026-12-10):** alles hierboven staat live, maar de sync draait nog volledig op v1 (`UseV2ForSync` staat standaard uit; er is nog geen v2-sync-pad). De huidige v2-codes geven `401 invalid_client`, dus we wachten op nieuwe codes van GoDutch. Nog te bouwen: v2-Accounts/transacties-sync achter `UseV2ForSync`, afhandeling van de onboarding-statussen en eventueel webhooks.
+  - **Let op:** een `POST .../godutch-v2/onboarding` maakt echte managers/onboardings bij GoDutch aan. Doe dat niet op productie om te testen; gebruik acceptance.
+  - API-kennis: `docs/GoDutchPartnerApiV2.md`.
+
+## Bouwen, testen en database
+
+- Bouwen/testen via de solution `GoDutchSnelStartWebApp.slnx` (geef die expliciet op; naast de `.slnx` staat een `.slnLaunch.user` in de root): `dotnet build GoDutchSnelStartWebApp.slnx`, `dotnet test GoDutchSnelStartWebApp.slnx`. Het testproject verwijst ook naar Infrastructure (voor tests van de GoDutch-clients).
+- Stored procedures staan alleen in de database; versiebeheer loopt via de scripts in `Database/Migrations/*.sql` (naam `yyyyMMdd_Omschrijving.sql`). Draai migraties met `sqlcmd ... -b -I` (QUOTED_IDENTIFIER ON is nodig vanwege een filtered index). Migratie eerst, dan deploy; geef nieuwe proc-parameters een `= NULL`-default.
 
 ---
 
