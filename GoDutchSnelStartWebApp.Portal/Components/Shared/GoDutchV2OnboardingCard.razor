@@ -1,0 +1,259 @@
+@using GoDutchSnelStartWebApp.Portal.Models
+@using GoDutchSnelStartWebApp.Portal.Api.Services
+@inject IGoDutchBackendApiClient GoDutchBackendApiClient
+@inject ILogger<GoDutchV2OnboardingCard> Logger
+
+@* GoDutch Partner-API v2: managed integration per tenant (beheerder-only). *@
+<div class="card shadow-sm mb-4 border-info">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>GoDutch v2-koppeling (managed integration) <span class="badge text-bg-info ms-1">Beheerder · in opbouw</span></span>
+        @if (status is not null)
+        {
+            <span class="badge @StatusBadgeClass">@StatusBadgeText</span>
+        }
+    </div>
+
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="alert alert-danger py-2 small">@error</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(info))
+        {
+            <div class="alert alert-success py-2 small">@info</div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="text-muted small">Laden...</div>
+        }
+        else if (status is not null)
+        {
+            @if (!status.V2Configured)
+            {
+                <div class="alert alert-warning py-2 small mb-3">
+                    GoDutch v2 is nog niet geconfigureerd op de server (<code>GoDutchGlobal:ClientId/ClientSecret</code>).
+                </div>
+            }
+
+            <dl class="row small mb-3">
+                <dt class="col-sm-4">Manager</dt>
+                <dd class="col-sm-8">
+                    @(status.ManagerKeyStatus switch
+                    {
+                        "Active" => "Actief",
+                        "Expired" => "Verlopen — opnieuw koppelen nodig",
+                        _ => "Nog niet aangemaakt"
+                    })
+                    @if (status.ManagerKeyRefreshedUtc.HasValue)
+                    {
+                        <span class="text-muted"> (key vernieuwd @Format(status.ManagerKeyRefreshedUtc))</span>
+                    }
+                </dd>
+
+                <dt class="col-sm-4">Onboarding</dt>
+                <dd class="col-sm-8">
+                    @if (string.IsNullOrWhiteSpace(status.OnboardingId))
+                    {
+                        <span>Nog niet gestart</span>
+                    }
+                    else
+                    {
+                        <span>Status: <strong>@(status.OnboardingStatus ?? "onbekend")</strong></span>
+                        <span class="text-muted"> · gestart @Format(status.OnboardingStartedUtc) · gecontroleerd @Format(status.OnboardingStatusCheckedUtc)</span>
+                        <div>E-mail: @status.OnboardingEmail</div>
+                    }
+                </dd>
+
+                @if (!string.IsNullOrWhiteSpace(status.OnboardingUrl))
+                {
+                    <dt class="col-sm-4">Onboarding-link voor klant</dt>
+                    <dd class="col-sm-8">
+                        <a href="@status.OnboardingUrl" target="_blank" rel="noopener noreferrer">@status.OnboardingUrl</a>
+                    </dd>
+                }
+
+                <dt class="col-sm-4">Sync via v2</dt>
+                <dd class="col-sm-8">@(status.UseV2ForSync ? "Ja" : "Nee — sync gebruikt nog v1")</dd>
+            </dl>
+
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small mb-1">E-mailadres klant (leeg = e-mail van de tenant)</label>
+                    <input class="form-control form-control-sm" type="email" @bind="email" placeholder="klant@voorbeeld.nl" />
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="godutchV2SendInvitation" @bind="sendInvitation" />
+                        <label class="form-check-label small" for="godutchV2SendInvitation">GoDutch mailt de link</label>
+                    </div>
+                </div>
+                <div class="col-md-4 d-flex flex-wrap gap-2">
+                    <button class="btn btn-sm btn-primary"
+                            disabled="@(isBusy || !status.V2Configured)"
+                            @onclick="StartAsync">
+                        @(isBusy ? "Bezig..." : HasOnboarding ? "Opnieuw starten" : "Koppel GoDutch (v2)")
+                    </button>
+                    @if (HasOnboarding)
+                    {
+                        <button class="btn btn-sm btn-outline-secondary"
+                                disabled="@(isBusy || !status.V2Configured)"
+                                @onclick="RefreshAsync">
+                            Status verversen
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @if (confirmRestart)
+            {
+                <div class="alert alert-warning py-2 small mt-3 mb-0 d-flex align-items-center gap-2">
+                    <span>Er loopt al een onboarding. Een nieuwe starten maakt bij GoDutch een nieuwe onboarding aan.</span>
+                    <button class="btn btn-sm btn-warning" disabled="@isBusy" @onclick="ConfirmRestartAsync">Ja, opnieuw starten</button>
+                    <button class="btn btn-sm btn-link" @onclick="() => confirmRestart = false">Annuleren</button>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid TenantId { get; set; }
+
+    private GoDutchManagedIntegrationViewModel? status;
+    private string? email;
+    private bool sendInvitation;
+    private bool isLoading = true;
+    private bool isBusy;
+    private bool confirmRestart;
+    private string? error;
+    private string? info;
+    private Guid loadedTenantId;
+
+    private bool HasOnboarding => !string.IsNullOrWhiteSpace(status?.OnboardingId);
+
+    private string StatusBadgeClass => status switch
+    {
+        { ManagerKeyStatus: "Expired" } => "text-bg-danger",
+        { OnboardingId: not null } => "text-bg-primary",
+        _ => "text-bg-secondary"
+    };
+
+    private string StatusBadgeText => status switch
+    {
+        { ManagerKeyStatus: "Expired" } => "Manager-key verlopen",
+        { OnboardingId: not null } => "Onboarding: " + (status.OnboardingStatus ?? "onbekend"),
+        _ => "Niet gekoppeld"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TenantId == Guid.Empty || TenantId == loadedTenantId)
+        {
+            return;
+        }
+
+        loadedTenantId = TenantId;
+        isLoading = true;
+        error = null;
+        info = null;
+        try
+        {
+            status = await GoDutchBackendApiClient.GetGoDutchV2StatusAsync(TenantId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch v2-status ophalen mislukt voor tenant {TenantId}", TenantId);
+            error = $"GoDutch v2-status ophalen mislukt: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        if (HasOnboarding)
+        {
+            confirmRestart = true;
+            return;
+        }
+
+        await RunAsync(restart: false);
+    }
+
+    private async Task ConfirmRestartAsync()
+    {
+        confirmRestart = false;
+        await RunAsync(restart: true);
+    }
+
+    private async Task RunAsync(bool restart)
+    {
+        isBusy = true;
+        error = null;
+        info = null;
+        try
+        {
+            status = await GoDutchBackendApiClient.StartGoDutchV2OnboardingAsync(TenantId, new StartGoDutchOnboardingRequestViewModel
+            {
+                Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(),
+                SendInvitation = sendInvitation,
+                Restart = restart
+            });
+            info = sendInvitation
+                ? "Onboarding gestart; GoDutch mailt de link naar de klant."
+                : "Onboarding gestart. Stuur de onboarding-link naar de klant.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch v2-onboarding starten mislukt voor tenant {TenantId}", TenantId);
+            error = $"Onboarding starten mislukt: {ex.Message}";
+            await ReloadQuietlyAsync();
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        isBusy = true;
+        error = null;
+        info = null;
+        try
+        {
+            status = await GoDutchBackendApiClient.RefreshGoDutchV2OnboardingStatusAsync(TenantId);
+            info = "Status ververst.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch v2-status verversen mislukt voor tenant {TenantId}", TenantId);
+            error = $"Status verversen mislukt: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    // Na een fout kan de manager wél zijn aangemaakt; toon de actuele stand.
+    private async Task ReloadQuietlyAsync()
+    {
+        try
+        {
+            status = await GoDutchBackendApiClient.GetGoDutchV2StatusAsync(TenantId);
+        }
+        catch
+        {
+            // fout staat al in beeld
+        }
+    }
+
+    private static string Format(DateTime? utc) =>
+        utc.HasValue
+            ? DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc).ToLocalTime().ToString("dd-MM-yyyy HH:mm")
+            : "-";
+}

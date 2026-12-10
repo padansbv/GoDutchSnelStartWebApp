@@ -98,7 +98,8 @@ public sealed class TenantAccessFilter : IAsyncActionFilter
             context.Controller is SubscriptionPlansController ||
             context.Controller is TenantSubscriptionsController ||
             context.Controller is SubscriptionInvoicesController ||
-            context.Controller is GoDutchPartnerController)
+            context.Controller is GoDutchPartnerController ||
+            context.Controller is TenantGoDutchManagedIntegrationController)
         {
             return true;
         }

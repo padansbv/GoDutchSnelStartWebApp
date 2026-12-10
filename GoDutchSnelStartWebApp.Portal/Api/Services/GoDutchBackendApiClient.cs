@@ -118,6 +118,61 @@ public sealed class GoDutchBackendApiClient : IGoDutchBackendApiClient
                ?? [];
     }
 
+    public async Task<GoDutchManagedIntegrationViewModel> GetGoDutchV2StatusAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync($"api/tenants/{tenantId}/godutch-v2", cancellationToken);
+        return await ReadV2StatusAsync(response, cancellationToken);
+    }
+
+    public async Task<GoDutchManagedIntegrationViewModel> StartGoDutchV2OnboardingAsync(
+        Guid tenantId,
+        StartGoDutchOnboardingRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        // Geen retry: een tweede poging zou een tweede manager/onboarding bij GoDutch kunnen aanmaken.
+        using var response = await _httpClient.PostAsJsonAsync(
+            $"api/tenants/{tenantId}/godutch-v2/onboarding", request, cancellationToken);
+        return await ReadV2StatusAsync(response, cancellationToken);
+    }
+
+    public async Task<GoDutchManagedIntegrationViewModel> RefreshGoDutchV2OnboardingStatusAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.PostAsync(
+            $"api/tenants/{tenantId}/godutch-v2/onboarding/refresh-status", content: null, cancellationToken);
+        return await ReadV2StatusAsync(response, cancellationToken);
+    }
+
+    private sealed record BackendErrorBody(string? Message);
+
+    private static async Task<GoDutchManagedIntegrationViewModel> ReadV2StatusAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            string? serverMessage = null;
+            try
+            {
+                serverMessage = (await response.Content.ReadFromJsonAsync<BackendErrorBody>(cancellationToken))?.Message;
+            }
+            catch
+            {
+                // geen JSON-foutbody
+            }
+
+            throw new BackendApiException(
+                string.IsNullOrWhiteSpace(serverMessage) ? $"Serverfout (HTTP {(int)response.StatusCode})." : serverMessage,
+                (int)response.StatusCode);
+        }
+
+        return await response.Content.ReadFromJsonAsync<GoDutchManagedIntegrationViewModel>(cancellationToken)
+               ?? new GoDutchManagedIntegrationViewModel();
+    }
+
     private async Task<T?> ExecuteWithRetryAsync<T>(
         Func<CancellationToken, Task<T?>> action,
         string operationName,

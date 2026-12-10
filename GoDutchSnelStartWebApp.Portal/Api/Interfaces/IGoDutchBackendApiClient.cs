@@ -16,4 +16,18 @@ public interface IGoDutchBackendApiClient
     Task<IReadOnlyList<GoDutchAccountLookupViewModel>> GetGoDutchAccountsAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default);
+
+    // GoDutch v2 managed integration (beheerder-only in de API)
+    Task<GoDutchManagedIntegrationViewModel> GetGoDutchV2StatusAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default);
+
+    Task<GoDutchManagedIntegrationViewModel> StartGoDutchV2OnboardingAsync(
+        Guid tenantId,
+        StartGoDutchOnboardingRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
+    Task<GoDutchManagedIntegrationViewModel> RefreshGoDutchV2OnboardingStatusAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default);
 }
