@@ -31,7 +31,7 @@ Rate limit standaard 40 req/s; Swan-backed endpoints (onboardings) daarnaast 4 r
 |---|---|---|
 | GET | `/me` | `{ name, type: "INTEGRATION", capabilities: ["onboarding", …] }` |
 | GET | `/managers` | lijst — responsvorm/paginering onbekend |
-| POST | `/managers` | aanmaken — request-body **onbekend** |
+| POST | `/managers` | aanmaken — body `{ name, email, external_id }` (bevestigd 2026-12-10) |
 | PATCH | `/managers/update` | body **onbekend** |
 | POST | `/managers/refresh` | header `X-Manager-Key: <huidige key>`; nieuwe key alleen binnen `MANAGER_KEY_REFRESH_WINDOW_DAYS` vóór verloop. 400 = nog niet in venster, 404 = ongeldig/verlopen |
 | POST | `/onboardings` | zie hieronder |
@@ -54,7 +54,7 @@ credentials), `errors`, `account_holder_status`, `kvk_data`, `kvk_number`, `phon
 
 ## Nog op te vragen
 
-- Request-body van `POST /managers` en `PATCH /managers/update`; mogelijke `status`-waarden van een onboarding.
+- Request-body van `PATCH /managers/update`; mogelijke `status`-waarden van een onboarding.
 - Recipe "Set up managers" en "Managed integration" (volgorde manager ↔ onboarding).
 - Accounts-endpoints (lijst rekeningen, transacties, paginering, datumfilters).
 - Webhooks: events en signatuurverificatie.

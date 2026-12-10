@@ -12,8 +12,7 @@ public sealed class GoDutchManagerDto
 }
 
 /// <summary>
-/// Aanmaken van een manager. LET OP: de request-body van POST /managers is nog niet gezien in de docs;
-/// deze velden zijn afgeleid van het manager-object (name/email/external_id).
+/// Aanmaken van een manager: body { name, email, external_id } (bevestigd in de docs, 2026-12-10).
 /// </summary>
 public sealed class CreateGoDutchManagerRequest
 {
