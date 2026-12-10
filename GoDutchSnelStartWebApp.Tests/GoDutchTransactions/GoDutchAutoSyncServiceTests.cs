@@ -23,14 +23,16 @@ public class GoDutchAutoSyncServiceTests
 
         var linkRepository = new Mock<IBankAccountSnelStartLinkRepository>();
         linkRepository
-            .Setup(x => x.GetActiveAsync(It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetDueForAutoSyncAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<BankAccountSnelStartLink>
             {
                 new()
                 {
                     Id = Guid.NewGuid(),
                     BankAccountId = bankAccountId,
-                    IsActive = true
+                    IsActive = true,
+                    AutoSyncEnabled = true,
+                    SyncIntervalMinutes = 15
                 }
             });
 
@@ -48,7 +50,7 @@ public class GoDutchAutoSyncServiceTests
 
         var importRunRepository = new Mock<IGoDutchImportRunRepository>();
         importRunRepository
-            .Setup(x => x.GetLastSuccessfulByBankAccountIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetLastCompletedByBankAccountIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((GoDutchImportRun?)null);
 
         importRunRepository
@@ -117,7 +119,18 @@ public class GoDutchAutoSyncServiceTests
             x.UpdateAsync(
                 It.Is<GoDutchImportRun>(r =>
                     r.Status == ImportRunStatus.Succeeded &&
-                    r.TransactionCount == 5),
+                    r.TransactionCount == 5 &&
+                    r.RetryCount == 1),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        // Planning bijgewerkt: volgende run ~15 minuten na afronding.
+        linkRepository.Verify(x =>
+            x.UpdateAutoSyncScheduleAsync(
+                It.IsAny<Guid>(),
+                It.Is<DateTime?>(last => last.HasValue),
+                It.Is<DateTime?>(next => next.HasValue && next > DateTime.UtcNow.AddMinutes(14)),
+                It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
