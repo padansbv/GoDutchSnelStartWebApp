@@ -64,6 +64,11 @@ Elke SnelStart B2B-call gebruikt twee sleutels:
 
 Alle SnelStart-verbruikers (`ConnectionTestService`, `SnelStartLookupService`, `SnelStartBankStatementImporter`, `SnelStartLatestBookingDateService`, `MyPosExportBatchExportService`) lezen de subscription key via `SnelStartGlobalOptions.RequireSubscriptionKey()`. De DB-kolommen `TenantSnelStartConnection.SubscriptionKeyEncrypted` en `BankAccountSetting.SnelStartSubscriptionKeyEncrypted` zijn dood (leeggemaakt in migratie `20260831_SnelStart_SubscriptionKey_ConfigOnly.sql`) en wachten op een latere drop-migratie; de DTO-velden `SubscriptionKey` / `SnelStartSubscriptionKey` worden server-side genegeerd.
 
+## GoDutch-authenticatie (v1 → v2 in overgang)
+
+- **v1 (huidig in productie):** Basic Auth per tenant via `TenantGoDutchConnection` (Username + DPAPI-versleuteld wachtwoord).
+- **v2 (in opbouw):** OAuth2 client_credentials tegen `POST {ApiBaseUrl}/api/v2/oauth/token/`. Eén Padans-partneraccount; `GoDutchGlobal:ClientId` / `ClientSecret` / `ApiBaseUrl` (standaard `https://backend.godutch.com`) **alleen** in `appsettings.Production.json`. `GoDutchAccessTokenProvider` (singleton) cachet tokens per partner/manager_key. Partnertoken = onboardings/webhooks/managers; bank-endpoints vereisen een manager-scoped token (`manager_key`, per tenant via managed integration — nog te bouwen). Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only).
+
 ---
 
 ## Clean Architecture-analyse (2026-06-25) — afgehandeld
