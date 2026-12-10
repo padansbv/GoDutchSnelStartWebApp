@@ -1,3 +1,4 @@
+﻿using Microsoft.Extensions.DependencyInjection.Extensions;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.Billing;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories.MyPos;
@@ -8,6 +9,7 @@ using GoDutchSnelStartWebApp.Infrastructure.Repositories;
 using GoDutchSnelStartWebApp.Application.Configuration;
 using GoDutchSnelStartWebApp.Application.ConnectivityTests.Interfaces;
 using GoDutchSnelStartWebApp.Application.GoDutchAccounts.Interfaces;
+using GoDutchSnelStartWebApp.Application.GoDutchPartner.Interfaces;
 using GoDutchSnelStartWebApp.Application.GoDutchTransactions.Interfaces;
 using GoDutchSnelStartWebApp.Application.MyPos.Interfaces;
 using GoDutchSnelStartWebApp.Application.Notifications.Interfaces;
@@ -53,6 +55,8 @@ public static class InfrastructureServiceRegistration
             configuration.GetSection(EmailOptions.SectionName));
         services.Configure<SnelStartGlobalOptions>(
             configuration.GetSection(SnelStartGlobalOptions.SectionName));
+        services.Configure<GoDutchGlobalOptions>(
+            configuration.GetSection(GoDutchGlobalOptions.SectionName));
 
         // Repositories
         services.AddScoped<ITenantRepository, TenantRepository>();
@@ -76,6 +80,16 @@ public static class InfrastructureServiceRegistration
         // HTTP clients (external services)
         services.AddHttpClient<IGoDutchTransactionService, GoDutchTransactionService>();
         services.AddHttpClient<IGoDutchAccountLookupService, GoDutchAccountLookupService>();
+
+        // GoDutch Partner-API v2 (OAuth2). Token-provider is singleton zodat de token-cache
+        // over requests heen leeft.
+        services.AddHttpClient(GoDutchAccessTokenProvider.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IGoDutchAccessTokenProvider, GoDutchAccessTokenProvider>();
+        services.AddScoped<IGoDutchPartnerClient, GoDutchPartnerClient>();
         services.AddHttpClient<ISnelStartConnectionTestClient, SnelStartConnectionTestClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(45);

@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories;
 using GoDutchSnelStartWebApp.Application.SnelStartAdministrations.Interfaces;
 using GoDutchSnelStartWebApp.Web.Controllers;
@@ -97,7 +97,8 @@ public sealed class TenantAccessFilter : IAsyncActionFilter
             context.Controller is SnelStartBillingConnectionController ||
             context.Controller is SubscriptionPlansController ||
             context.Controller is TenantSubscriptionsController ||
-            context.Controller is SubscriptionInvoicesController)
+            context.Controller is SubscriptionInvoicesController ||
+            context.Controller is GoDutchPartnerController)
         {
             return true;
         }

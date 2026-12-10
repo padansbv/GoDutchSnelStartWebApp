@@ -50,7 +50,7 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
         CancellationToken cancellationToken = default)
     {
         var connection = await _connectionRepository.GetByTenantIdAsync(tenantId, cancellationToken);
-        ConfigureHttpClient(connection, tenantId);
+        var requestContext = CreateRequestContext(connection, tenantId);
 
         var tenant = await _tenantRepository.GetByIdAsync(tenantId, cancellationToken);
         var tenantNameTokens = new[] { NormalizeCompanyName(tenant?.Name), NormalizeCompanyName(tenant?.CompanyName) }
@@ -73,6 +73,7 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
             existingBankAccounts.Count);
 
         var accountsJson = await SendGetWithRetryAsync(
+            context: requestContext,
             relativeUrl: "api/accounts",
             operationName: "GoDutch accounts lookup",
             tenantId: tenantId,
@@ -231,7 +232,7 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
         return new string(withoutMaskedSuffix.Where(char.IsLetter).ToArray()).ToUpperInvariant();
     }
 
-    private void ConfigureHttpClient(TenantGoDutchConnection? connection, Guid tenantId)
+    private RequestContext CreateRequestContext(TenantGoDutchConnection? connection, Guid tenantId)
     {
         if (connection is null)
         {
@@ -266,21 +267,26 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
         }
 
         var normalizedBaseUrl = connection.ApiBaseUrl.Trim().TrimEnd('/') + "/";
-        _httpClient.BaseAddress = new Uri(normalizedBaseUrl);
+        var baseUri = new Uri(normalizedBaseUrl, UriKind.Absolute);
 
         var authValue = Convert.ToBase64String(
             Encoding.UTF8.GetBytes($"{connection.Username}:{password}"));
 
-        _httpClient.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Basic", authValue);
+        var authorizationHeader = new AuthenticationHeaderValue("Basic", authValue);
 
         _logger.LogDebug(
-            "GoDutch HttpClient geconfigureerd vanuit tenant connection. TenantId: {TenantId}, ApiBaseUrl: {ApiBaseUrl}.",
+            "GoDutch request context aangemaakt vanuit tenant connection. TenantId: {TenantId}, ApiBaseUrl: {ApiBaseUrl}.",
             tenantId,
             normalizedBaseUrl);
+
+        return new RequestContext(baseUri, authorizationHeader);
     }
 
+    // Headers per request i.p.v. op de (gedeelde, door IHttpClientFactory gepoolde) HttpClient.
+    private sealed record RequestContext(Uri BaseUri, AuthenticationHeaderValue AuthorizationHeader);
+
     private async Task<string> SendGetWithRetryAsync(
+        RequestContext context,
         string relativeUrl,
         string operationName,
         Guid tenantId,
@@ -290,7 +296,10 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            using var response = await _httpClient.GetAsync(relativeUrl, cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(context.BaseUri, relativeUrl));
+            request.Headers.Authorization = context.AuthorizationHeader;
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
             _logger.LogDebug(
