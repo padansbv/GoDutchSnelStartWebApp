@@ -159,6 +159,11 @@
         </div>
     </div>
 
+    @if (string.Equals(Session.Module, "Beheerder", StringComparison.OrdinalIgnoreCase) && TenantId != Guid.Empty)
+    {
+        <GoDutchV2OnboardingCard TenantId="TenantId" />
+    }
+
     @if (goDutchAccounts.Count > 0)
     {
         <div class="card shadow-sm mb-4">

@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using GoDutchSnelStartWebApp.Application.GoDutchPartner;
+using System.Net;
 using System.Text.Json;
 
 namespace GoDutchSnelStartWebApp.Web.Middleware;
@@ -34,6 +35,17 @@ public sealed class ApiExceptionMiddleware
         {
             _logger.LogWarning(ex, "Conflict or invalid operation.");
             await WriteErrorResponseAsync(context, HttpStatusCode.Conflict, ex.Message);
+        }
+        catch (GoDutchApiException ex)
+        {
+            // GoDutch Partner-API v2 gaf een fout; bericht doorgeven (bevat statuscode + body).
+            _logger.LogWarning(ex, "GoDutch v2 request failed ({StatusCode}).", ex.StatusCode);
+            await WriteErrorResponseAsync(context, HttpStatusCode.BadGateway, ex.Message);
+        }
+        catch (GoDutchAuthenticationException ex)
+        {
+            _logger.LogWarning(ex, "GoDutch v2 token request failed ({StatusCode}).", ex.StatusCode);
+            await WriteErrorResponseAsync(context, HttpStatusCode.BadGateway, ex.Message);
         }
         catch (HttpRequestException ex)
         {

@@ -1,3 +1,6 @@
+﻿using GoDutchSnelStartWebApp.Application.GoDutchPartner.Interfaces;
+using GoDutchSnelStartWebApp.Application.GoDutchPartner.Services;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using GoDutchSnelStartWebApp.Application.AppUsers.Interfaces;
 using GoDutchSnelStartWebApp.Application.AppUsers.Services;
 using GoDutchSnelStartWebApp.Application.Billing.Interfaces;
@@ -48,6 +51,8 @@ public static class ApplicationServiceRegistration
         services.AddScoped<IGoDutchAutoSyncService, GoDutchAutoSyncService>();
 
         services.AddScoped<ITenantGoDutchConnectionService, TenantGoDutchConnectionService>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IGoDutchManagedIntegrationService, GoDutchManagedIntegrationService>();
         services.AddScoped<ISnelStartAdministrationService, SnelStartAdministrationService>();
         services.AddScoped<IBankAccountSnelStartLinkService, BankAccountSnelStartLinkService>();
         services.AddScoped<ITenantSnelStartConnectionService, TenantSnelStartConnectionService>();

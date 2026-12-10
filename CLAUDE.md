@@ -42,6 +42,7 @@ Web → Application → Domain
 - `BankAccountSetting` — SnelStart-instellingen per bankrekening
 - `TenantGoDutchConnection` — GoDutch API-koppeling per tenant
 - `TenantSnelStartConnection` — SnelStart API-koppeling per tenant
+- `TenantGoDutchManagedIntegration` — GoDutch v2 managed integration per tenant (manager-key DPAPI-versleuteld, onboarding-status, `UseV2ForSync`); aparte tabel naast de v1-`TenantGoDutchConnection`
 - `SnelStartAdministration` — SnelStart-administratie per tenant
 - `BankAccountSnelStartLink` — koppeling tussen bankrekening en SnelStart-administratie (incl. auto-sync planning)
 - `GoDutchImportRun` — logboek per sync-run (private ctor + `Start()` / `Reconstitute()` / `MarkSucceeded/Skipped/Failed()`)
@@ -67,7 +68,7 @@ Alle SnelStart-verbruikers (`ConnectionTestService`, `SnelStartLookupService`, `
 ## GoDutch-authenticatie (v1 → v2 in overgang)
 
 - **v1 (huidig in productie):** Basic Auth per tenant via `TenantGoDutchConnection` (Username + DPAPI-versleuteld wachtwoord).
-- **v2 (in opbouw):** OAuth2 client_credentials tegen `POST {ApiBaseUrl}/api/v2/oauth/token/`. Eén Padans-partneraccount; `GoDutchGlobal:ClientId` / `ClientSecret` / `ApiBaseUrl` (standaard `https://backend.godutch.com`) **alleen** in `appsettings.Production.json`. `GoDutchAccessTokenProvider` (singleton) cachet tokens per partner/manager_key. Partnertoken = onboardings/webhooks/managers; bank-endpoints vereisen een manager-scoped token (`manager_key`, per tenant via managed integration — nog te bouwen). Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only).
+- **v2 (in opbouw):** OAuth2 client_credentials tegen `POST {ApiBaseUrl}/api/v2/oauth/token/`. Eén Padans-partneraccount; `GoDutchGlobal:ClientId` / `ClientSecret` / `ApiBaseUrl` (standaard `https://backend.godutch.com`) **alleen** in `appsettings.Production.json`. `GoDutchAccessTokenProvider` (singleton) cachet tokens per partner/manager_key. Partnertoken = onboardings/webhooks/managers; bank-endpoints vereisen een manager-scoped token (`manager_key`, per tenant via managed integration — nog te bouwen). Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only). Koppel-flow per tenant: `api/tenants/{id}/godutch-v2` (status, `POST onboarding`, `POST onboarding/refresh-status`; beheerder-only) — maakt zo nodig een manager aan (key direct opgeslagen) en start een onboarding met manager-token. `GoDutchManagerKeyRefreshBackgroundWorker` probeert dagelijks alle actieve keys te vernieuwen (400 = nog niet aan de beurt, 404 = verlopen → status Expired). API-kennis: `docs/GoDutchPartnerApiV2.md`.
 
 ---
 

@@ -63,6 +63,7 @@ public static class InfrastructureServiceRegistration
         services.AddScoped<IBankAccountRepository, BankAccountRepository>();
         services.AddScoped<IBankAccountSettingsRepository, BankAccountSettingsRepository>();
         services.AddScoped<ITenantGoDutchConnectionRepository, TenantGoDutchConnectionRepository>();
+        services.AddScoped<ITenantGoDutchManagedIntegrationRepository, TenantGoDutchManagedIntegrationRepository>();
         services.AddScoped<ISnelStartAdministrationRepository, SnelStartAdministrationRepository>();
         services.AddScoped<ITenantSnelStartConnectionRepository, TenantSnelStartConnectionRepository>();
         services.AddScoped<ITenantMyPosConnectionRepository, TenantMyPosConnectionRepository>();
@@ -141,6 +142,7 @@ public static class InfrastructureServiceRegistration
 
         // Background workers
         services.AddHostedService<GoDutchAutoSyncBackgroundWorker>();
+        services.AddHostedService<GoDutchManagerKeyRefreshBackgroundWorker>();
         services.AddHostedService<MyPosAutoSyncBackgroundWorker>();
         services.AddHostedService<SnelStartKeyExpiryBackgroundWorker>();
 
