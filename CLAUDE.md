@@ -67,9 +67,9 @@ Alle SnelStart-verbruikers (`ConnectionTestService`, `SnelStartLookupService`, `
 
 ## GoDutch-authenticatie (v1 → v2 in overgang)
 
-- **v1 (huidig in productie):** Basic Auth per tenant via `TenantGoDutchConnection` (Username + DPAPI-versleuteld wachtwoord).
+- **v1 (huidig in productie):** Basic Auth per tenant via `TenantGoDutchConnection` (Username + DPAPI-versleuteld wachtwoord). Verbindingstest: `POST /api/tenants/{id}/godutch/connection/test` (`IGoDutchAccountLookupService.TestConnectionAsync`). Die doet read-only `GET api/accounts` met de opgeslagen gegevens, werkt ook bij een inactieve koppeling en geeft het resultaat terug in plaats van een exceptie te gooien. In de Portal is dit de knop "Test verbinding" bij de GoDutch-credentials op Bankaccounts.
 - **v2 (in opbouw):** OAuth2 client_credentials tegen `POST {ApiBaseUrl}/api/v2/oauth/token/`. Eén Padans-partneraccount; `GoDutchGlobal:ClientId` / `ClientSecret` / `ApiBaseUrl` (standaard `https://backend.godutch.com`, acceptance `https://backend.acceptance.godutch.com`) **alleen** in `appsettings.Production.json`. `GoDutchAccessTokenProvider` (singleton) cachet tokens per partner/manager_key. Partnertoken = onboardings/webhooks/managers; bank-endpoints vereisen een manager-scoped token (`manager_key` per tenant, opgeslagen in `TenantGoDutchManagedIntegration`).
-  - Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only, read-only).
+  - Verbindingstest: `GET /api/godutch-partner/connection-test` (beheerder-only, read-only). In de Portal is dit de knop "Test v2-partnerverbinding" op de v2-kaart.
   - Koppel-flow per tenant: `api/tenants/{id}/godutch-v2` (status, `POST onboarding`, `POST onboarding/refresh-status`; beheerder-only) — maakt zo nodig een manager aan (key direct opgeslagen) en start een onboarding met manager-token. In de Portal: kaart "GoDutch v2-koppeling" op de Bankaccounts-pagina (alleen Beheerder).
   - `GoDutchManagerKeyRefreshBackgroundWorker` probeert dagelijks alle actieve keys te vernieuwen (400 = nog niet aan de beurt, 404 = verlopen → status Expired).
   - `GoDutchApiException` / `GoDutchAuthenticationException` worden door `ApiExceptionMiddleware` als 502 teruggegeven.
