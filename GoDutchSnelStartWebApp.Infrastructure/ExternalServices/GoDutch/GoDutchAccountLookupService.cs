@@ -232,14 +232,97 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
         return new string(withoutMaskedSuffix.Where(char.IsLetter).ToArray()).ToUpperInvariant();
     }
 
-    private RequestContext CreateRequestContext(TenantGoDutchConnection? connection, Guid tenantId)
+    public async Task<GoDutchConnectionTestResultDto> TestConnectionAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var connection = await _connectionRepository.GetByTenantIdAsync(tenantId, cancellationToken);
+        if (connection is null)
+        {
+            return Failed(null, "Er zijn nog geen GoDutch-gegevens opgeslagen voor deze tenant.");
+        }
+
+        RequestContext context;
+        try
+        {
+            context = CreateRequestContext(connection, tenantId, requireActive: false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Failed(connection.ApiBaseUrl, $"Opgeslagen gegevens onvolledig: {ex.Message}");
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(context.BaseUri, "api/accounts"));
+            request.Headers.Authorization = context.AuthorizationHeader;
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+            using var response = await _httpClient.SendAsync(request, timeout.Token);
+            var statusCode = (int)response.StatusCode;
+
+            _logger.LogInformation(
+                "GoDutch v1-verbindingstest uitgevoerd. TenantId: {TenantId}, StatusCode: {StatusCode}.",
+                tenantId,
+                statusCode);
+
+            if (response.IsSuccessStatusCode)
+            {
+                return new GoDutchConnectionTestResultDto
+                {
+                    Success = true,
+                    StatusCode = statusCode,
+                    ApiBaseUrl = context.BaseUri.ToString(),
+                    Message = connection.IsActive
+                        ? "Verbinding geslaagd: GoDutch accepteert de opgeslagen gegevens."
+                        : "Verbinding geslaagd, maar de koppeling staat op inactief: de sync gebruikt hem pas als u hem activeert."
+                };
+            }
+
+            var body = await response.Content.ReadAsStringAsync(timeout.Token);
+            var message = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                ? "GoDutch weigert de gebruikersnaam of het wachtwoord."
+                : "GoDutch gaf een foutmelding terug.";
+
+            return new GoDutchConnectionTestResultDto
+            {
+                Success = false,
+                StatusCode = statusCode,
+                ApiBaseUrl = context.BaseUri.ToString(),
+                Message = $"{message} (HTTP {statusCode}){FormatDetail(body)}"
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "GoDutch v1-verbindingstest: GoDutch niet bereikbaar. TenantId: {TenantId}.", tenantId);
+            return Failed(context.BaseUri.ToString(), $"GoDutch is niet bereikbaar op {context.BaseUri}: {ex.Message}");
+        }
+
+        static GoDutchConnectionTestResultDto Failed(string? apiBaseUrl, string message) =>
+            new() { Success = false, ApiBaseUrl = apiBaseUrl, Message = message };
+
+        static string FormatDetail(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                return string.Empty;
+            }
+
+            var trimmed = body.Trim();
+            return " — " + (trimmed.Length > 200 ? trimmed[..200] + "…" : trimmed);
+        }
+    }
+
+    private RequestContext CreateRequestContext(TenantGoDutchConnection? connection, Guid tenantId, bool requireActive = true)
     {
         if (connection is null)
         {
             throw new InvalidOperationException("TenantGoDutchConnection not found.");
         }
 
-        if (!connection.IsActive)
+        if (requireActive && !connection.IsActive)
         {
             throw new InvalidOperationException("TenantGoDutchConnection is not active.");
         }

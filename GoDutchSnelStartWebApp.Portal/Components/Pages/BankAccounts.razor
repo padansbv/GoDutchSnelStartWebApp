@@ -118,7 +118,26 @@
                                 disabled="@(isLoadingGoDutchAccounts || !CanLoadGoDutchAccounts())">
                             @(isLoadingGoDutchAccounts ? "Ophalen..." : "GoDutch bankrekeningen ophalen")
                         </button>
+
+                        <button class="btn btn-outline-secondary"
+                                @onclick="TestTenantGoDutchConnectionAsync"
+                                disabled="@(isTestingGoDutchConnection || !tenantGoDutchConnection.HasPassword)"
+                                title="Controleert de opgeslagen gegevens bij GoDutch (alleen lezen)">
+                            @(isTestingGoDutchConnection ? "Testen..." : "Test verbinding")
+                        </button>
                     </div>
+
+                    @if (goDutchConnectionTestResult is not null)
+                    {
+                        <div class="alert @(goDutchConnectionTestResult.Success ? "alert-success" : "alert-danger") py-2 small mt-2 mb-0">
+                            @goDutchConnectionTestResult.Message
+                            <span class="text-muted">(getest @goDutchConnectionTestResult.TestedUtc.ToLocalTime().ToString("dd-MM-yyyy HH:mm:ss"))</span>
+                        </div>
+                    }
+                    else if (!tenantGoDutchConnection.HasPassword)
+                    {
+                        <div class="form-text mt-2">Sla eerst de gegevens op; de test gebruikt de opgeslagen gegevens.</div>
+                    }
 
                     <div class="form-text mt-2">
                         Deze gegevens gelden voor uw account. Bankaccount-instellingen bevatten straks alleen nog SnelStart/configuratie.
@@ -389,6 +408,8 @@
     private bool isResyncing;
     private bool isRefreshingStatuses;
     private bool isSavingTenantGoDutchConnection;
+    private bool isTestingGoDutchConnection;
+    private GoDutchConnectionTestResultViewModel? goDutchConnectionTestResult;
     private bool showGoDutchCredHelp;
     private bool isLoadingGoDutchAccounts;
     private bool isCreatingBankAccountFromGoDutch;
@@ -469,6 +490,7 @@
             tenantGoDutchConnection = connection ?? CreateDefaultTenantGoDutchConnection();
             tenantGoDutchConnection.TenantId = tenantId;
             tenantGoDutchConnection.Password = string.Empty;
+            goDutchConnectionTestResult = null;
 
             var bankAccounts = await BackendApiClient.GetBankAccountsAsync(tenantId);
 
@@ -582,6 +604,30 @@
         }
     }
 
+    private async Task TestTenantGoDutchConnectionAsync()
+    {
+        isTestingGoDutchConnection = true;
+        goDutchConnectionTestResult = null;
+        try
+        {
+            goDutchConnectionTestResult = await GoDutchBackendApiClient.TestTenantGoDutchConnectionAsync(TenantId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch-verbindingstest mislukt voor tenant {TenantId}", TenantId);
+            goDutchConnectionTestResult = new GoDutchConnectionTestResultViewModel
+            {
+                Success = false,
+                Message = $"Verbindingstest kon niet worden uitgevoerd: {ex.Message}",
+                TestedUtc = DateTime.UtcNow
+            };
+        }
+        finally
+        {
+            isTestingGoDutchConnection = false;
+        }
+    }
+
     private async Task SaveTenantGoDutchConnectionAsync()
     {
         try
@@ -622,6 +668,7 @@
             tenantGoDutchConnection = refreshedConnection ?? CreateDefaultTenantGoDutchConnection();
             tenantGoDutchConnection.TenantId = TenantId;
             tenantGoDutchConnection.Password = string.Empty;
+            goDutchConnectionTestResult = null;
 
             goDutchAccounts.Clear();
             selectedGoDutchAccountId = string.Empty;

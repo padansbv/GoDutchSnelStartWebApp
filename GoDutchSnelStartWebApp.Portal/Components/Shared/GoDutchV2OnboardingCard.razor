@@ -1,4 +1,4 @@
-@using GoDutchSnelStartWebApp.Portal.Models
+﻿@using GoDutchSnelStartWebApp.Portal.Models
 @using GoDutchSnelStartWebApp.Portal.Api.Services
 @inject IGoDutchBackendApiClient GoDutchBackendApiClient
 @inject ILogger<GoDutchV2OnboardingCard> Logger
@@ -33,6 +33,36 @@
             {
                 <div class="alert alert-warning py-2 small mb-3">
                     GoDutch v2 is nog niet geconfigureerd op de server (<code>GoDutchGlobal:ClientId/ClientSecret</code>).
+                </div>
+            }
+
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <button class="btn btn-sm btn-outline-info"
+                        disabled="@(isTestingPartner || !status.V2Configured)"
+                        title="Haalt een partnertoken op en roept GET /api/v2/partners/me aan (alleen lezen)"
+                        @onclick="TestPartnerConnectionAsync">
+                    @(isTestingPartner ? "Testen..." : "Test v2-partnerverbinding")
+                </button>
+                <span class="text-muted small">Controleert de codes in <code>GoDutchGlobal</code>; maakt niets aan bij GoDutch.</span>
+            </div>
+
+            @if (partnerTest is not null)
+            {
+                <div class="alert @(partnerTest.Success ? "alert-success" : "alert-danger") py-2 small mb-3">
+                    @if (partnerTest.Success)
+                    {
+                        <div><strong>Partnerverbinding geslaagd.</strong> @partnerTest.PartnerName @(string.IsNullOrWhiteSpace(partnerTest.PartnerType) ? "" : $"({partnerTest.PartnerType})")</div>
+                        <div>Capabilities: @(partnerTest.Capabilities.Count == 0 ? "-" : string.Join(", ", partnerTest.Capabilities)) · scope: @(partnerTest.TokenScope ?? "-")</div>
+                    }
+                    else
+                    {
+                        <div><strong>Partnerverbinding mislukt</strong> bij stap <code>@partnerTest.Stage</code>@(partnerTest.StatusCode.HasValue ? $" (HTTP {partnerTest.StatusCode})" : "").</div>
+                        @if (!string.IsNullOrWhiteSpace(partnerTest.Message))
+                        {
+                            <div>@partnerTest.Message</div>
+                        }
+                    }
+                    <div class="text-muted">Omgeving: @(partnerTest.ApiBaseUrl ?? "-")</div>
                 </div>
             }
 
@@ -126,6 +156,8 @@
     private bool isLoading = true;
     private bool isBusy;
     private bool confirmRestart;
+    private bool isTestingPartner;
+    private GoDutchPartnerConnectionTestViewModel? partnerTest;
     private string? error;
     private string? info;
     private Guid loadedTenantId;
@@ -236,6 +268,30 @@
         finally
         {
             isBusy = false;
+        }
+    }
+
+    private async Task TestPartnerConnectionAsync()
+    {
+        isTestingPartner = true;
+        partnerTest = null;
+        try
+        {
+            partnerTest = await GoDutchBackendApiClient.TestGoDutchPartnerConnectionAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch v2-partnerverbindingstest kon niet worden uitgevoerd");
+            partnerTest = new GoDutchPartnerConnectionTestViewModel
+            {
+                Success = false,
+                Stage = "portal",
+                Message = $"Test kon niet worden uitgevoerd: {ex.Message}"
+            };
+        }
+        finally
+        {
+            isTestingPartner = false;
         }
     }
 

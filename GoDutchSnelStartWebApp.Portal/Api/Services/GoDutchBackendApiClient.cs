@@ -118,6 +118,22 @@ public sealed class GoDutchBackendApiClient : IGoDutchBackendApiClient
                ?? [];
     }
 
+    public async Task<GoDutchConnectionTestResultViewModel> TestTenantGoDutchConnectionAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.PostAsync(
+            $"api/tenants/{tenantId}/godutch/connection/test", content: null, cancellationToken);
+        return await ReadJsonOrThrowAsync<GoDutchConnectionTestResultViewModel>(response, cancellationToken);
+    }
+
+    public async Task<GoDutchPartnerConnectionTestViewModel> TestGoDutchPartnerConnectionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync("api/godutch-partner/connection-test", cancellationToken);
+        return await ReadJsonOrThrowAsync<GoDutchPartnerConnectionTestViewModel>(response, cancellationToken);
+    }
+
     public async Task<GoDutchManagedIntegrationViewModel> GetGoDutchV2StatusAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default)
@@ -148,9 +164,15 @@ public sealed class GoDutchBackendApiClient : IGoDutchBackendApiClient
 
     private sealed record BackendErrorBody(string? Message);
 
-    private static async Task<GoDutchManagedIntegrationViewModel> ReadV2StatusAsync(
+    private static Task<GoDutchManagedIntegrationViewModel> ReadV2StatusAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken) =>
+        ReadJsonOrThrowAsync<GoDutchManagedIntegrationViewModel>(response, cancellationToken);
+
+    private static async Task<T> ReadJsonOrThrowAsync<T>(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
+        where T : new()
     {
         if (!response.IsSuccessStatusCode)
         {
@@ -169,8 +191,7 @@ public sealed class GoDutchBackendApiClient : IGoDutchBackendApiClient
                 (int)response.StatusCode);
         }
 
-        return await response.Content.ReadFromJsonAsync<GoDutchManagedIntegrationViewModel>(cancellationToken)
-               ?? new GoDutchManagedIntegrationViewModel();
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken) ?? new T();
     }
 
     private async Task<T?> ExecuteWithRetryAsync<T>(

@@ -1,4 +1,6 @@
-﻿using GoDutchSnelStartWebApp.Application.GoDutchConnections.Dtos;
+﻿using GoDutchSnelStartWebApp.Application.GoDutchAccounts.Dtos;
+using GoDutchSnelStartWebApp.Application.GoDutchAccounts.Interfaces;
+using GoDutchSnelStartWebApp.Application.GoDutchConnections.Dtos;
 using GoDutchSnelStartWebApp.Application.GoDutchConnections.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,14 +11,27 @@ namespace GoDutchSnelStartWebApp.Web.Controllers;
 public sealed class TenantGoDutchConnectionsController : ControllerBase
 {
     private readonly ITenantGoDutchConnectionService _tenantGoDutchConnectionService;
+    private readonly IGoDutchAccountLookupService _accountLookupService;
     private readonly ILogger<TenantGoDutchConnectionsController> _logger;
 
     public TenantGoDutchConnectionsController(
         ITenantGoDutchConnectionService tenantGoDutchConnectionService,
+        IGoDutchAccountLookupService accountLookupService,
         ILogger<TenantGoDutchConnectionsController> logger)
     {
         _tenantGoDutchConnectionService = tenantGoDutchConnectionService;
+        _accountLookupService = accountLookupService;
         _logger = logger;
+    }
+
+    /// <summary>Read-only verbindingstest met de opgeslagen v1-gegevens (GET api/accounts bij GoDutch).</summary>
+    [HttpPost("test")]
+    [ProducesResponseType(typeof(GoDutchConnectionTestResultDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<GoDutchConnectionTestResultDto>> TestAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _accountLookupService.TestConnectionAsync(tenantId, cancellationToken));
     }
 
     [HttpGet]
