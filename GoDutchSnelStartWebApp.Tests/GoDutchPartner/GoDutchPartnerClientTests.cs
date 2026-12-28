@@ -24,7 +24,7 @@ public class GoDutchPartnerClientTests
 
     private const string ManagerJson = """
         {"manager_key":"mk-new","name":"Tenant 1","email":"a@b.nl","external_id":"tenant-1",
-         "is_active":true,"created_at":"2026-12-10T13:11:53.191Z"}
+         "is_active":true,"created_at":"2026-12-10T13:11:53.191Z","signup_url":"https://godutch.com/signup/mk-new"}
         """;
 
     [Fact]
@@ -161,6 +161,74 @@ public class GoDutchPartnerClientTests
     }
 
     [Fact]
+    public async Task GetAccountsAsync_ParsesBareArray_WithManagerToken()
+    {
+        const string accountsJson = """
+            [
+              {"id":"ACC-1","name":"My Account","status":"Opened","iban":"NL91SNSB0417164300",
+               "account_holder_id":"AH-1","holder":{"name":"Acme B.V."}}
+            ]
+            """;
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, accountsJson));
+        var (client, tokens) = Create(handler);
+
+        var accounts = await client.GetAccountsAsync("mk-1");
+
+        var account = Assert.Single(accounts);
+        Assert.Equal("ACC-1", account.Id);
+        Assert.Equal("NL91SNSB0417164300", account.Iban);
+        Assert.Equal("Acme B.V.", account.Holder!.Name);
+        Assert.Equal("https://backend.godutch.com/api/v2/partners/accounts", handler.Requests.Single().Uri);
+        tokens.Verify(x => x.GetTokenAsync("mk-1", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetAccountTransactionsAsync_ParsesBareArray()
+    {
+        const string transactionsJson = """
+            [{"id":"tx-1","amount":{"currency":"EUR","value":"12.34"},"side":"Credit","status":"Booked",
+              "booking_date":"2026-12-01T10:00:00Z","label":"Test"}]
+            """;
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, transactionsJson));
+        var (client, _) = Create(handler);
+
+        var transactions = await client.GetAccountTransactionsAsync("ACC-1", "mk-1");
+
+        var tx = Assert.Single(transactions);
+        Assert.Equal("tx-1", tx.Id);
+        Assert.Equal("12.34", tx.Amount!.Value);
+        Assert.Equal("https://backend.godutch.com/api/v2/partners/accounts/ACC-1/transactions", handler.Requests.Single().Uri);
+    }
+
+    [Fact]
+    public async Task GetAccountTransactionsAsync_ParsesResultsEnvelope()
+    {
+        const string transactionsJson = """
+            {"results":[{"id":"tx-1","amount":{"currency":"EUR","value":"5.00"},"side":"Debit","status":"Booked",
+              "booking_date":"2026-12-01T10:00:00Z"}]}
+            """;
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, transactionsJson));
+        var (client, _) = Create(handler);
+
+        var transactions = await client.GetAccountTransactionsAsync("ACC-1", "mk-1");
+
+        var tx = Assert.Single(transactions);
+        Assert.Equal("tx-1", tx.Id);
+        Assert.Equal("Debit", tx.Side);
+    }
+
+    [Fact]
+    public async Task GetAccountTransactionsAsync_UnexpectedShape_ReturnsEmpty_WithoutThrowing()
+    {
+        var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.OK, """{"unexpected":true}"""));
+        var (client, _) = Create(handler);
+
+        var transactions = await client.GetAccountTransactionsAsync("ACC-1", "mk-1");
+
+        Assert.Empty(transactions);
+    }
+
+    [Fact]
     public async Task CreateManagerAsync_PostsNameEmailExternalId()
     {
         var handler = new RecordingHandler((_, _) => Json(HttpStatusCode.Created, ManagerJson));
@@ -177,6 +245,7 @@ public class GoDutchPartnerClientTests
         Assert.Equal("Tenant 1", body.RootElement.GetProperty("name").GetString());
         Assert.Equal("tenant-1", body.RootElement.GetProperty("external_id").GetString());
         Assert.Equal("mk-new", manager.ManagerKey);
+        Assert.Equal("https://godutch.com/signup/mk-new", manager.SignupUrl);
     }
 
     private static (GoDutchPartnerClient Client, Mock<IGoDutchAccessTokenProvider> Tokens) Create(

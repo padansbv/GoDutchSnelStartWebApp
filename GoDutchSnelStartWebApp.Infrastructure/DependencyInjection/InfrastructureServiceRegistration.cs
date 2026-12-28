@@ -78,9 +78,15 @@ public static class InfrastructureServiceRegistration
         services.AddScoped<ITenantSubscriptionRepository, TenantSubscriptionRepository>();
         services.AddScoped<ISubscriptionInvoiceRunRepository, SubscriptionInvoiceRunRepository>();
 
-        // HTTP clients (external services)
-        services.AddHttpClient<IGoDutchTransactionService, GoDutchTransactionService>();
-        services.AddHttpClient<IGoDutchAccountLookupService, GoDutchAccountLookupService>();
+        // HTTP clients (external services). De v1-implementaties blijven zelf resolvebaar (concreet
+        // type, met eigen HttpClient); de v1/v2-router wordt als interface geregistreerd en kiest per
+        // tenant op basis van TenantGoDutchManagedIntegration.UseV2ForSync.
+        services.AddHttpClient<GoDutchTransactionService>();
+        services.AddHttpClient<GoDutchAccountLookupService>();
+        services.AddScoped<GoDutchTransactionServiceV2>();
+        services.AddScoped<GoDutchAccountLookupServiceV2>();
+        services.AddScoped<IGoDutchTransactionService, GoDutchTransactionRouter>();
+        services.AddScoped<IGoDutchAccountLookupService, GoDutchAccountLookupRouter>();
 
         // GoDutch Partner-API v2 (OAuth2). Token-provider is singleton zodat de token-cache
         // over requests heen leeft.

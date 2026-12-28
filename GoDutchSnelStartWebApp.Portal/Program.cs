@@ -14,6 +14,8 @@ namespace GoDutchSnelStartWebApp.Portal
     {
         public static void Main(string[] args)
         {
+            Serilog.Debugging.SelfLog.Enable(Console.Error);
+
             var logPath = Path.Combine(AppContext.BaseDirectory, "logs", "portal-.log");
             Log.Logger = new LoggerConfiguration()
                 .MinimumLevel.Information()

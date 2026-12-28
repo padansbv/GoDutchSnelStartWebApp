@@ -14,6 +14,14 @@
     </div>
 
     <div class="card-body">
+        @if (V2ActionsPaused)
+        {
+            <div class="alert alert-warning py-2 small">
+                <strong>Tijdelijk gepauzeerd:</strong> GoDutch heeft onze API-toegang uit voorzorg stopgezet
+                (onderzoek naar mogelijk ongeautoriseerde toegang, gemeld 2026-12-24). Acties hieronder zijn
+                uitgeschakeld tot dit is opgehelderd en de toegang is hersteld.
+            </div>
+        }
         @if (!string.IsNullOrWhiteSpace(error))
         {
             <div class="alert alert-danger py-2 small">@error</div>
@@ -103,10 +111,53 @@
                     </dd>
                 }
 
+                @if (!string.IsNullOrWhiteSpace(status.ManagerSignupUrl))
+                {
+                    <dt class="col-sm-4">Signup-link voor manager</dt>
+                    <dd class="col-sm-8">
+                        <a href="@status.ManagerSignupUrl" target="_blank" rel="noopener noreferrer">@status.ManagerSignupUrl</a>
+                        <div class="text-muted">Hiermee koppelt de manager zijn eigen GoDutch-bankidentiteit. Alleen bruikbaar door de manager zelf.</div>
+                    </dd>
+                }
+
                 <dt class="col-sm-4">Sync via v2</dt>
-                <dd class="col-sm-8">@(status.UseV2ForSync ? "Ja" : "Nee — sync gebruikt nog v1")</dd>
+                <dd class="col-sm-8">
+                    @(status.UseV2ForSync ? "Ja" : "Nee — sync gebruikt nog v1")
+                    <button class="btn btn-sm @(status.UseV2ForSync ? "btn-outline-secondary" : "btn-outline-success") ms-2"
+                            disabled="@(isBusy || !status.HasManager || V2ActionsPaused)"
+                            title="@(status.HasManager ? "" : "Vereist een actieve manager")"
+                            @onclick="ToggleUseV2ForSyncAsync">
+                        @(status.UseV2ForSync ? "Zet terug naar v1" : "Zet sync op v2")
+                    </button>
+                </dd>
             </dl>
 
+            @if (!status.HasManager)
+            {
+                <div class="border rounded p-2 mb-3">
+                    <div class="small fw-semibold">Bestaande klant (heeft al een GoDutch-rekening via v1)</div>
+                    <div class="small text-muted mb-2">
+                        Maak alleen een manager aan, zonder onboarding. De klant moet die manager daarna zelf,
+                        handmatig in de GoDutch-app, uitnodigen als lid van zijn rekening met betaalrechten —
+                        pas daarna kan de sync voor deze tenant op v2 gezet worden.
+                    </div>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-6">
+                            <label class="form-label small mb-1">E-mailadres manager (leeg = e-mail van de tenant)</label>
+                            <input class="form-control form-control-sm" type="email" @bind="managerOnlyEmail" placeholder="klant@voorbeeld.nl" />
+                        </div>
+                        <div class="col-md-6">
+                            <button class="btn btn-sm btn-outline-primary"
+                                    disabled="@(isBusy || !status.V2Configured || V2ActionsPaused)"
+                                    @onclick="CreateManagerOnlyAsync">
+                                @(isBusy ? "Bezig..." : "Maak manager aan (zonder onboarding)")
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <div class="small fw-semibold mb-1">Nieuwe klant (nog geen GoDutch-rekening)</div>
             <div class="row g-2 align-items-end">
                 <div class="col-md-5">
                     <label class="form-label small mb-1">E-mailadres klant (leeg = e-mail van de tenant)</label>
@@ -120,14 +171,14 @@
                 </div>
                 <div class="col-md-4 d-flex flex-wrap gap-2">
                     <button class="btn btn-sm btn-primary"
-                            disabled="@(isBusy || !status.V2Configured)"
+                            disabled="@(isBusy || !status.V2Configured || V2ActionsPaused)"
                             @onclick="StartAsync">
                         @(isBusy ? "Bezig..." : HasOnboarding ? "Opnieuw starten" : "Koppel GoDutch (v2)")
                     </button>
                     @if (HasOnboarding)
                     {
                         <button class="btn btn-sm btn-outline-secondary"
-                                disabled="@(isBusy || !status.V2Configured)"
+                                disabled="@(isBusy || !status.V2Configured || V2ActionsPaused)"
                                 @onclick="RefreshAsync">
                             Status verversen
                         </button>
@@ -148,10 +199,16 @@
 </div>
 
 @code {
+    // Tijdelijke noodrem: GoDutch heeft onze API-toegang op 2026-12-24 uit voorzorg stopgezet
+    // (onderzoek naar mogelijk ongeautoriseerde toegang). Pas weer op false zetten zodra dit is
+    // opgehelderd en GoDutch de toegang heeft hersteld.
+    private const bool V2ActionsPaused = true;
+
     [Parameter, EditorRequired] public Guid TenantId { get; set; }
 
     private GoDutchManagedIntegrationViewModel? status;
     private string? email;
+    private string? managerOnlyEmail;
     private bool sendInvitation;
     private bool isLoading = true;
     private bool isBusy;
@@ -201,6 +258,30 @@
         finally
         {
             isLoading = false;
+        }
+    }
+
+    private async Task CreateManagerOnlyAsync()
+    {
+        isBusy = true;
+        error = null;
+        info = null;
+        try
+        {
+            status = await GoDutchBackendApiClient.CreateGoDutchV2ManagerOnlyAsync(TenantId, new CreateGoDutchManagerOnlyRequestViewModel
+            {
+                Email = string.IsNullOrWhiteSpace(managerOnlyEmail) ? null : managerOnlyEmail.Trim()
+            });
+            info = "Manager aangemaakt. Stuur de signup-link naar de manager; de klant moet deze daarna zelf als lid uitnodigen in de GoDutch-app.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch v2-manager aanmaken (zonder onboarding) mislukt voor tenant {TenantId}", TenantId);
+            error = $"Manager aanmaken mislukt: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
         }
     }
 
@@ -264,6 +345,35 @@
         {
             Logger.LogWarning(ex, "GoDutch v2-status verversen mislukt voor tenant {TenantId}", TenantId);
             error = $"Status verversen mislukt: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task ToggleUseV2ForSyncAsync()
+    {
+        if (status is null)
+        {
+            return;
+        }
+
+        isBusy = true;
+        error = null;
+        info = null;
+        var enabling = !status.UseV2ForSync;
+        try
+        {
+            status = await GoDutchBackendApiClient.SetGoDutchV2UseForSyncAsync(TenantId, enabling);
+            info = enabling
+                ? "Sync gebruikt nu v2 voor deze tenant."
+                : "Sync gebruikt weer v1 voor deze tenant.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "GoDutch v2-sync omzetten mislukt voor tenant {TenantId}", TenantId);
+            error = $"Omzetten mislukt: {ex.Message}";
         }
         finally
         {

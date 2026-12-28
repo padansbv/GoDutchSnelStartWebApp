@@ -21,6 +21,13 @@ public sealed class TenantGoDutchManagedIntegration
     public DateTime? ManagerCreatedUtc { get; private set; }
     public DateTime? ManagerKeyRefreshedUtc { get; private set; }
 
+    /// <summary>
+    /// Link waarmee de manager zijn eigen GoDutch-banking-identiteit koppelt (uit de
+    /// manager-aanmaak-respons). Niet geheim zoals <see cref="ManagerKeyEncrypted"/>, maar wel
+    /// alleen bruikbaar door de manager zelf.
+    /// </summary>
+    public string? ManagerSignupUrl { get; private set; }
+
     public string? OnboardingId { get; private set; }
     public string? OnboardingStatus { get; private set; }
     public string? OnboardingUrl { get; private set; }
@@ -61,6 +68,7 @@ public sealed class TenantGoDutchManagedIntegration
         string? managerExternalId,
         DateTime? managerCreatedUtc,
         DateTime? managerKeyRefreshedUtc,
+        string? managerSignupUrl,
         string? onboardingId,
         string? onboardingStatus,
         string? onboardingUrl,
@@ -80,6 +88,7 @@ public sealed class TenantGoDutchManagedIntegration
             ManagerExternalId = managerExternalId,
             ManagerCreatedUtc = managerCreatedUtc,
             ManagerKeyRefreshedUtc = managerKeyRefreshedUtc,
+            ManagerSignupUrl = managerSignupUrl,
             OnboardingId = onboardingId,
             OnboardingStatus = onboardingStatus,
             OnboardingUrl = onboardingUrl,
@@ -93,7 +102,7 @@ public sealed class TenantGoDutchManagedIntegration
     }
 
     /// <summary>Nieuw aangemaakte manager vastleggen (vervangt een eventuele verlopen manager).</summary>
-    public void SetManager(string managerKeyEncrypted, string? externalId, DateTime nowUtc)
+    public void SetManager(string managerKeyEncrypted, string? externalId, string? signupUrl, DateTime nowUtc)
     {
         if (string.IsNullOrWhiteSpace(managerKeyEncrypted))
         {
@@ -103,6 +112,7 @@ public sealed class TenantGoDutchManagedIntegration
         ManagerKeyEncrypted = managerKeyEncrypted;
         ManagerKeyStatus = GoDutchManagerKeyStatus.Active;
         ManagerExternalId = externalId;
+        ManagerSignupUrl = signupUrl;
         ManagerCreatedUtc = nowUtc;
         ManagerKeyRefreshedUtc = null;
         ModifiedUtc = nowUtc;
@@ -140,6 +150,19 @@ public sealed class TenantGoDutchManagedIntegration
         OnboardingEmail = email;
         OnboardingStartedUtc = nowUtc;
         OnboardingStatusCheckedUtc = nowUtc;
+        ModifiedUtc = nowUtc;
+    }
+
+    /// <summary>Zet of de sync voor deze tenant v2 gebruikt i.p.v. v1. Vereist een actieve manager.</summary>
+    public void SetUseV2ForSync(bool enabled, DateTime nowUtc)
+    {
+        if (enabled && !HasActiveManager)
+        {
+            throw new InvalidOperationException(
+                "Sync kan pas naar v2 gezet worden als er een actieve GoDutch-manager is.");
+        }
+
+        UseV2ForSync = enabled;
         ModifiedUtc = nowUtc;
     }
 

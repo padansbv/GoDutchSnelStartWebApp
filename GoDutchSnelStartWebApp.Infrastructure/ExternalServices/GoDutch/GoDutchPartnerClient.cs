@@ -233,10 +233,81 @@ public sealed class GoDutchPartnerClient : IGoDutchPartnerClient
             cancellationToken);
     }
 
+    public async Task<IReadOnlyList<GoDutchPartnerAccountDto>> GetAccountsAsync(
+        string managerKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(managerKey))
+        {
+            throw new ArgumentException("managerKey is verplicht.", nameof(managerKey));
+        }
+
+        var accounts = await SendAsync<List<GoDutchPartnerAccountDto>>(
+            HttpMethod.Get, "accounts", managerKey, body: null, cancellationToken);
+
+        return accounts;
+    }
+
+    public async Task<IReadOnlyList<GoDutchPartnerTransactionDto>> GetAccountTransactionsAsync(
+        string accountId,
+        string managerKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accountId))
+        {
+            throw new ArgumentException("accountId is verplicht.", nameof(accountId));
+        }
+
+        if (string.IsNullOrWhiteSpace(managerKey))
+        {
+            throw new ArgumentException("managerKey is verplicht.", nameof(managerKey));
+        }
+
+        var relativePath = "accounts/" + Uri.EscapeDataString(accountId.Trim()) + "/transactions";
+        var responseBody = await SendRawAsync(HttpMethod.Get, relativePath, managerKey, body: null, cancellationToken);
+
+        // De v2-documentatie is hier niet eenduidig: "zelfde velden als v1" (dat een {"results":[...]}
+        // envelope gebruikt), maar accounts zelf komen in v2 als kale array terug. Beide vormen
+        // afvangen i.p.v. gokken op één vorm en crashen op de andere.
+        using var document = JsonDocument.Parse(responseBody);
+        var root = document.RootElement;
+
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            return root.Deserialize<List<GoDutchPartnerTransactionDto>>(JsonOptions) ?? [];
+        }
+
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("results", out var results) &&
+            results.ValueKind == JsonValueKind.Array)
+        {
+            return results.Deserialize<List<GoDutchPartnerTransactionDto>>(JsonOptions) ?? [];
+        }
+
+        _logger.LogWarning(
+            "GoDutch v2 accounts/{AccountId}/transactions: onverwachte responsvorm, geen array of results-property.",
+            accountId);
+
+        return [];
+    }
+
     /// <summary>
     /// Verstuurt een request met Bearer-token. Bij 401 wordt het token één keer vernieuwd en opnieuw geprobeerd.
     /// </summary>
     private async Task<T> SendAsync<T>(
+        HttpMethod method,
+        string relativePath,
+        string? managerKey,
+        object? body,
+        CancellationToken cancellationToken,
+        Action<HttpRequestMessage>? configure = null)
+    {
+        var responseBody = await SendRawAsync(method, relativePath, managerKey, body, cancellationToken, configure);
+
+        var result = JsonSerializer.Deserialize<T>(responseBody, JsonOptions);
+        return result ?? throw new JsonException($"GoDutch {method} {relativePath}: lege respons.");
+    }
+
+    private async Task<string> SendRawAsync(
         HttpMethod method,
         string relativePath,
         string? managerKey,
@@ -287,8 +358,7 @@ public sealed class GoDutchPartnerClient : IGoDutchPartnerClient
                     responseBody);
             }
 
-            var result = JsonSerializer.Deserialize<T>(responseBody, JsonOptions);
-            return result ?? throw new JsonException($"GoDutch {method} {relativePath}: lege respons.");
+            return responseBody;
         }
     }
 

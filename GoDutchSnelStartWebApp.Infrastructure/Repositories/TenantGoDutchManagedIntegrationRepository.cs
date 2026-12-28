@@ -79,6 +79,7 @@ public sealed class TenantGoDutchManagedIntegrationRepository : ITenantGoDutchMa
         p.Add(new SqlParameter("@ManagerExternalId", SqlDbType.NVarChar, 255) { Value = Db(integration.ManagerExternalId) });
         p.Add(new SqlParameter("@ManagerCreatedUtc", SqlDbType.DateTime2) { Value = Db(integration.ManagerCreatedUtc) });
         p.Add(new SqlParameter("@ManagerKeyRefreshedUtc", SqlDbType.DateTime2) { Value = Db(integration.ManagerKeyRefreshedUtc) });
+        p.Add(new SqlParameter("@ManagerSignupUrl", SqlDbType.NVarChar, 2000) { Value = Db(integration.ManagerSignupUrl) });
         p.Add(new SqlParameter("@OnboardingId", SqlDbType.NVarChar, 100) { Value = Db(integration.OnboardingId) });
         p.Add(new SqlParameter("@OnboardingStatus", SqlDbType.NVarChar, 100) { Value = Db(integration.OnboardingStatus) });
         p.Add(new SqlParameter("@OnboardingUrl", SqlDbType.NVarChar, 2000) { Value = Db(integration.OnboardingUrl) });
@@ -116,6 +117,7 @@ public sealed class TenantGoDutchManagedIntegrationRepository : ITenantGoDutchMa
             managerExternalId: S("ManagerExternalId"),
             managerCreatedUtc: D("ManagerCreatedUtc"),
             managerKeyRefreshedUtc: D("ManagerKeyRefreshedUtc"),
+            managerSignupUrl: S("ManagerSignupUrl"),
             onboardingId: S("OnboardingId"),
             onboardingStatus: S("OnboardingStatus"),
             onboardingUrl: S("OnboardingUrl"),

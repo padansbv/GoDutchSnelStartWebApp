@@ -9,6 +9,10 @@ public sealed class GoDutchManagerDto
     public string? ExternalId { get; init; }
     public bool IsActive { get; init; }
     public DateTimeOffset? CreatedAt { get; init; }
+
+    /// <summary>Link waarmee de manager zijn eigen GoDutch-banking-identiteit koppelt. Alleen aanwezig
+    /// in de respons van <c>POST /managers</c> (niet bij refresh/list).</summary>
+    public string? SignupUrl { get; init; }
 }
 
 /// <summary>

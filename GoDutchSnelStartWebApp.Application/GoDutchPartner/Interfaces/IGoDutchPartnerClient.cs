@@ -35,4 +35,18 @@ public interface IGoDutchPartnerClient
         string publicId,
         string? managerKey,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <c>GET /accounts</c> met een manager-scoped token. Vereist de <c>banking</c>-capability;
+    /// zonder manager-key (partnertoken) geeft GoDutch <c>403 This endpoint requires a manager token.</c>
+    /// </summary>
+    Task<IReadOnlyList<GoDutchPartnerAccountDto>> GetAccountsAsync(
+        string managerKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary><c>GET /accounts/{accountId}/transactions</c> met een manager-scoped token.</summary>
+    Task<IReadOnlyList<GoDutchPartnerTransactionDto>> GetAccountTransactionsAsync(
+        string accountId,
+        string managerKey,
+        CancellationToken cancellationToken = default);
 }

@@ -39,7 +39,13 @@ public class GoDutchManagedIntegrationServiceTests
             .Returns(Task.CompletedTask);
 
         _client.Setup(x => x.CreateManagerAsync(It.IsAny<CreateGoDutchManagerRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new GoDutchManagerDto { ManagerKey = "mk-1", ExternalId = TenantId.ToString(), IsActive = true });
+            .ReturnsAsync(new GoDutchManagerDto
+            {
+                ManagerKey = "mk-1",
+                ExternalId = TenantId.ToString(),
+                IsActive = true,
+                SignupUrl = "https://godutch.com/signup/mk-1"
+            });
         _client.Setup(x => x.CreateOnboardingAsync(It.IsAny<CreateGoDutchOnboardingRequest>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GoDutchOnboardingDto { Id = "ob-1", Status = "pending", OnboardingUrl = "https://onboard/x" });
     }
@@ -68,10 +74,53 @@ public class GoDutchManagedIntegrationServiceTests
 
         Assert.True(status.HasManager);
         Assert.Equal("Active", status.ManagerKeyStatus);
+        Assert.Equal("https://godutch.com/signup/mk-1", status.ManagerSignupUrl);
         Assert.Equal("ob-1", status.OnboardingId);
         Assert.Equal("pending", status.OnboardingStatus);
         Assert.Equal("https://onboard/x", status.OnboardingUrl);
         Assert.Equal("info@klant.nl", status.OnboardingEmail);
+    }
+
+    [Fact]
+    public async Task CreateManagerOnly_NoExistingManager_CreatesManager_WithoutStartingOnboarding()
+    {
+        var service = CreateService();
+
+        var status = await service.CreateManagerOnlyAsync(TenantId, new CreateGoDutchManagerOnlyRequest());
+
+        _client.Verify(x => x.CreateManagerAsync(
+            It.Is<CreateGoDutchManagerRequest>(r => r.Email == "info@klant.nl" && r.ExternalId == TenantId.ToString()),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _client.Verify(x => x.CreateOnboardingAsync(It.IsAny<CreateGoDutchOnboardingRequest>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        Assert.True(status.HasManager);
+        Assert.Equal("https://godutch.com/signup/mk-1", status.ManagerSignupUrl);
+        Assert.False(status.OnboardingId is not null);
+    }
+
+    [Fact]
+    public async Task CreateManagerOnly_AlreadyHasActiveManager_IsNoOp()
+    {
+        _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
+        _stored.SetManager("enc(mk-existing)", null, "https://godutch.com/signup/mk-existing", DateTime.UtcNow);
+        var service = CreateService();
+
+        var status = await service.CreateManagerOnlyAsync(TenantId, new CreateGoDutchManagerOnlyRequest());
+
+        _client.Verify(x => x.CreateManagerAsync(It.IsAny<CreateGoDutchManagerRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Equal("https://godutch.com/signup/mk-existing", status.ManagerSignupUrl);
+    }
+
+    [Fact]
+    public async Task CreateManagerOnly_WithoutAnyEmail_Throws()
+    {
+        _tenants.Setup(x => x.GetByIdAsync(TenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Tenant { Id = TenantId, Name = "Klant" });
+        var service = CreateService();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.CreateManagerOnlyAsync(TenantId, new CreateGoDutchManagerOnlyRequest()));
+        _client.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -93,7 +142,7 @@ public class GoDutchManagedIntegrationServiceTests
     public async Task StartOnboarding_ReusesExistingActiveManager()
     {
         _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
-        _stored.SetManager("enc(mk-existing)", TenantId.ToString(), DateTime.UtcNow);
+        _stored.SetManager("enc(mk-existing)", TenantId.ToString(), null, DateTime.UtcNow);
         var service = CreateService();
 
         await service.StartOnboardingAsync(TenantId, new StartGoDutchOnboardingRequest { Email = "ander@klant.nl" });
@@ -109,7 +158,7 @@ public class GoDutchManagedIntegrationServiceTests
     public async Task StartOnboarding_WhenOnboardingExists_RequiresRestart()
     {
         _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
-        _stored.SetManager("enc(mk-1)", null, DateTime.UtcNow);
+        _stored.SetManager("enc(mk-1)", null, null, DateTime.UtcNow);
         _stored.StartOnboarding("ob-old", "pending", null, "info@klant.nl", DateTime.UtcNow);
         var service = CreateService();
 
@@ -146,7 +195,7 @@ public class GoDutchManagedIntegrationServiceTests
     public async Task RefreshOnboardingStatus_UpdatesStatus_KeepsUrlWhenOmitted()
     {
         _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
-        _stored.SetManager("enc(mk-1)", null, DateTime.UtcNow);
+        _stored.SetManager("enc(mk-1)", null, null, DateTime.UtcNow);
         _stored.StartOnboarding("ob-1", "pending", "https://onboard/x", "info@klant.nl", DateTime.UtcNow);
         _client.Setup(x => x.GetOnboardingAsync("ob-1", "mk-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GoDutchOnboardingDto { Id = "ob-1", Status = "converted", OnboardingUrl = null });
@@ -188,10 +237,53 @@ public class GoDutchManagedIntegrationServiceTests
         _repository.Verify(x => x.UpsertAsync(It.IsAny<TenantGoDutchManagedIntegration>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task SetUseV2ForSync_WithActiveManager_Enables()
+    {
+        _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
+        _stored.SetManager("enc(mk-1)", null, null, DateTime.UtcNow);
+        var service = CreateService();
+
+        var status = await service.SetUseV2ForSyncAsync(TenantId, enabled: true);
+
+        Assert.True(status.UseV2ForSync);
+        Assert.True(_stored.UseV2ForSync);
+    }
+
+    [Fact]
+    public async Task SetUseV2ForSync_WithoutActiveManager_Throws()
+    {
+        _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
+        var service = CreateService();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SetUseV2ForSyncAsync(TenantId, enabled: true));
+    }
+
+    [Fact]
+    public async Task SetUseV2ForSync_NoIntegrationYet_Throws()
+    {
+        var service = CreateService();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SetUseV2ForSyncAsync(TenantId, enabled: true));
+    }
+
+    [Fact]
+    public async Task SetUseV2ForSync_CanAlwaysDisable()
+    {
+        _stored = TenantGoDutchManagedIntegration.Create(TenantId, DateTime.UtcNow);
+        var service = CreateService();
+
+        var status = await service.SetUseV2ForSyncAsync(TenantId, enabled: false);
+
+        Assert.False(status.UseV2ForSync);
+    }
+
     private static TenantGoDutchManagedIntegration Integration(string managerKey)
     {
         var i = TenantGoDutchManagedIntegration.Create(Guid.NewGuid(), DateTime.UtcNow);
-        i.SetManager($"enc({managerKey})", null, DateTime.UtcNow);
+        i.SetManager($"enc({managerKey})", null, null, DateTime.UtcNow);
         return i;
     }
 

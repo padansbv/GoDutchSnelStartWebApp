@@ -30,6 +30,11 @@ public interface IGoDutchBackendApiClient
         Guid tenantId,
         CancellationToken cancellationToken = default);
 
+    Task<GoDutchManagedIntegrationViewModel> CreateGoDutchV2ManagerOnlyAsync(
+        Guid tenantId,
+        CreateGoDutchManagerOnlyRequestViewModel request,
+        CancellationToken cancellationToken = default);
+
     Task<GoDutchManagedIntegrationViewModel> StartGoDutchV2OnboardingAsync(
         Guid tenantId,
         StartGoDutchOnboardingRequestViewModel request,
@@ -37,5 +42,10 @@ public interface IGoDutchBackendApiClient
 
     Task<GoDutchManagedIntegrationViewModel> RefreshGoDutchV2OnboardingStatusAsync(
         Guid tenantId,
+        CancellationToken cancellationToken = default);
+
+    Task<GoDutchManagedIntegrationViewModel> SetGoDutchV2UseForSyncAsync(
+        Guid tenantId,
+        bool enabled,
         CancellationToken cancellationToken = default);
 }

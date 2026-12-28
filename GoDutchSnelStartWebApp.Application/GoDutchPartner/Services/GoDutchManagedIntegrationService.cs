@@ -74,29 +74,7 @@ public sealed class GoDutchManagedIntegrationService : IGoDutchManagedIntegratio
                 "Voor deze tenant loopt al een GoDutch-onboarding. Ververs de status, of start opnieuw met 'Restart'.");
         }
 
-        if (!integration.HasActiveManager)
-        {
-            var manager = await _partnerClient.CreateManagerAsync(
-                new CreateGoDutchManagerRequest
-                {
-                    Name = FirstNonEmpty(tenant.CompanyName, tenant.Name, tenant.CustomerCode, tenantId.ToString())!,
-                    Email = email,
-                    ExternalId = tenantId.ToString()
-                },
-                cancellationToken);
-
-            if (string.IsNullOrWhiteSpace(manager.ManagerKey))
-            {
-                throw new InvalidOperationException("GoDutch gaf geen manager_key terug bij het aanmaken van de manager.");
-            }
-
-            integration.SetManager(Encrypt(manager.ManagerKey), manager.ExternalId, NowUtc);
-
-            // Direct opslaan: als de onboarding hierna faalt, mag de manager (en zijn key) niet verloren gaan.
-            await _repository.UpsertAsync(integration, cancellationToken);
-
-            _logger.LogInformation("GoDutch-manager aangemaakt voor tenant {TenantId}.", tenantId);
-        }
+        await EnsureManagerAsync(integration, tenant, tenantId, email, cancellationToken);
 
         var managerKey = DecryptManagerKey(integration);
 
@@ -120,6 +98,32 @@ public sealed class GoDutchManagedIntegrationService : IGoDutchManagedIntegratio
             tenantId,
             onboarding.Status,
             request.SendInvitation);
+
+        return ToDto(tenantId, integration);
+    }
+
+    public async Task<GoDutchManagedIntegrationStatusDto> CreateManagerOnlyAsync(
+        Guid tenantId,
+        CreateGoDutchManagerOnlyRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureConfigured();
+
+        var tenant = await _tenantRepository.GetByIdAsync(tenantId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Tenant {tenantId} niet gevonden.");
+
+        var email = (string.IsNullOrWhiteSpace(request.Email) ? tenant.Email : request.Email)?.Trim();
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw new ArgumentException(
+                "Een e-mailadres is verplicht: vul het in of leg een e-mailadres vast bij de tenant.");
+        }
+
+        var integration = await _repository.GetByTenantIdAsync(tenantId, cancellationToken)
+                          ?? TenantGoDutchManagedIntegration.Create(tenantId, NowUtc);
+
+        await EnsureManagerAsync(integration, tenant, tenantId, email, cancellationToken);
 
         return ToDto(tenantId, integration);
     }
@@ -155,6 +159,25 @@ public sealed class GoDutchManagedIntegrationService : IGoDutchManagedIntegratio
                 previousStatus,
                 onboarding.Status);
         }
+
+        return ToDto(tenantId, integration);
+    }
+
+    public async Task<GoDutchManagedIntegrationStatusDto> SetUseV2ForSyncAsync(
+        Guid tenantId,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        var integration = await _repository.GetByTenantIdAsync(tenantId, cancellationToken)
+            ?? throw new InvalidOperationException("Voor deze tenant is nog geen GoDutch v2-koppeling gestart.");
+
+        integration.SetUseV2ForSync(enabled, NowUtc);
+        await _repository.UpsertAsync(integration, cancellationToken);
+
+        _logger.LogInformation(
+            "GoDutch v2-sync voor tenant {TenantId} gezet op {Enabled}.",
+            tenantId,
+            enabled);
 
         return ToDto(tenantId, integration);
     }
@@ -213,6 +236,41 @@ public sealed class GoDutchManagedIntegrationService : IGoDutchManagedIntegratio
         return new GoDutchManagerKeyRefreshSummary(integrations.Count, refreshed, notYetDue, expired, failed);
     }
 
+    /// <summary>Maakt, als er nog geen actieve manager is, er één aan en slaat die direct op.</summary>
+    private async Task EnsureManagerAsync(
+        TenantGoDutchManagedIntegration integration,
+        Tenant tenant,
+        Guid tenantId,
+        string email,
+        CancellationToken cancellationToken)
+    {
+        if (integration.HasActiveManager)
+        {
+            return;
+        }
+
+        var manager = await _partnerClient.CreateManagerAsync(
+            new CreateGoDutchManagerRequest
+            {
+                Name = FirstNonEmpty(tenant.CompanyName, tenant.Name, tenant.CustomerCode, tenantId.ToString())!,
+                Email = email,
+                ExternalId = tenantId.ToString()
+            },
+            cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(manager.ManagerKey))
+        {
+            throw new InvalidOperationException("GoDutch gaf geen manager_key terug bij het aanmaken van de manager.");
+        }
+
+        integration.SetManager(Encrypt(manager.ManagerKey), manager.ExternalId, manager.SignupUrl, NowUtc);
+
+        // Direct opslaan: als een eventuele onboarding hierna faalt, mag de manager (en zijn key) niet verloren gaan.
+        await _repository.UpsertAsync(integration, cancellationToken);
+
+        _logger.LogInformation("GoDutch-manager aangemaakt voor tenant {TenantId}.", tenantId);
+    }
+
     private void EnsureConfigured()
     {
         if (!_options.CurrentValue.HasClientCredentials)
@@ -248,6 +306,7 @@ public sealed class GoDutchManagedIntegrationService : IGoDutchManagedIntegratio
         ManagerKeyStatus = i?.ManagerKeyStatus?.ToString(),
         ManagerCreatedUtc = i?.ManagerCreatedUtc,
         ManagerKeyRefreshedUtc = i?.ManagerKeyRefreshedUtc,
+        ManagerSignupUrl = i?.ManagerSignupUrl,
         OnboardingId = i?.OnboardingId,
         OnboardingStatus = i?.OnboardingStatus,
         OnboardingUrl = i?.OnboardingUrl,

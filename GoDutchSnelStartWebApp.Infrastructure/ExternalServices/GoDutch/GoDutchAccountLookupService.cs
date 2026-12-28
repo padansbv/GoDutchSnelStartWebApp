@@ -2,7 +2,6 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using GoDutchSnelStartWebApp.Application.Abstractions.Repositories;
 using GoDutchSnelStartWebApp.Application.Abstractions.Security;
 using GoDutchSnelStartWebApp.Application.Configuration;
@@ -16,8 +15,6 @@ namespace GoDutchSnelStartWebApp.Infrastructure.ExternalServices.GoDutch;
 
 public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
 {
-    private static readonly Regex MaskedAccountSuffix = new(@"\**\d+\s*$", RegexOptions.Compiled);
-
     private readonly HttpClient _httpClient;
     private readonly ITenantGoDutchConnectionRepository _connectionRepository;
     private readonly IBankAccountRepository _bankAccountRepository;
@@ -53,7 +50,11 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
         var requestContext = CreateRequestContext(connection, tenantId);
 
         var tenant = await _tenantRepository.GetByIdAsync(tenantId, cancellationToken);
-        var tenantNameTokens = new[] { NormalizeCompanyName(tenant?.Name), NormalizeCompanyName(tenant?.CompanyName) }
+        var tenantNameTokens = new[]
+            {
+                GoDutchCrossTenantAccountFilter.NormalizeCompanyName(tenant?.Name),
+                GoDutchCrossTenantAccountFilter.NormalizeCompanyName(tenant?.CompanyName)
+            }
             .Where(x => !string.IsNullOrEmpty(x))
             .Distinct()
             .ToList();
@@ -91,40 +92,12 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
             return Array.Empty<GoDutchAccountLookupDto>();
         }
 
-        var accounts = new List<GoDutchAccountLookupDto>();
-        var hiddenCrossTenantCount = 0;
-        var hiddenNameMismatchCount = 0;
+        var rawAccounts = new List<GoDutchCrossTenantAccountFilter.RawAccount>();
 
         foreach (var account in results.EnumerateArray())
         {
             var accountId = GetString(account, "id") ?? string.Empty;
             var iban = NormalizeIban(GetString(account, "iban"));
-
-            if (string.IsNullOrWhiteSpace(accountId) && string.IsNullOrWhiteSpace(iban))
-            {
-                continue;
-            }
-
-            existingBankAccountsByIban.TryGetValue(iban, out var existingBankAccount);
-
-            if (!string.IsNullOrWhiteSpace(iban))
-            {
-                var claimedByOtherTenant = (await _bankAccountRepository.GetByIbanAsync(iban, cancellationToken))
-                    .FirstOrDefault(x => x.TenantId != tenantId);
-
-                if (claimedByOtherTenant is not null)
-                {
-                    hiddenCrossTenantCount++;
-
-                    _logger.LogWarning(
-                        "GoDutch account lookup: IBAN {Iban} die GoDutch teruggaf voor tenant {TenantId} staat al geregistreerd bij een andere tenant ({ExistingTenantId}). Dit account wordt niet getoond (mogelijke GoDutch-API-scoping-fout).",
-                        iban,
-                        tenantId,
-                        claimedByOtherTenant.TenantId);
-
-                    continue;
-                }
-            }
 
             var accountName = GetFirstString(
                 account,
@@ -139,97 +112,27 @@ public sealed class GoDutchAccountLookupService : IGoDutchAccountLookupService
                 "holderName",
                 "ownerName");
 
-            // GoDutch v1 geeft via de (gedeelde) tenant-credentials soms ook rekeningen van een
-            // andere klant terug (bevestigde API-scoping-fout). Een account dat nog nergens
-            // lokaal gekoppeld is EN waarvan de naam duidelijk niet bij deze tenant hoort, wordt
-            // niet getoond, ook al is er nog geen eigen BankAccount-rij om tegen te matchen.
-            if (existingBankAccount is null
-                && tenantNameTokens.Count > 0
-                && !AccountNameLikelyBelongsToTenant(accountName, accountHolderName, tenantNameTokens))
-            {
-                hiddenNameMismatchCount++;
-
-                _logger.LogWarning(
-                    "GoDutch account lookup: account {AccountId} (IBAN {Iban}, naam '{AccountName}') voor tenant {TenantId} komt naamsmatig niet overeen met de tenant. Dit account wordt niet getoond (mogelijke GoDutch-API-scoping-fout).",
-                    accountId,
-                    iban,
-                    accountName ?? accountHolderName,
-                    tenantId);
-
-                continue;
-            }
-
-            var dto = new GoDutchAccountLookupDto
-            {
-                GoDutchAccountId = accountId,
-                Iban = iban,
-                AccountName = accountName,
-                AccountHolderName = accountHolderName,
-                AlreadyExists = existingBankAccount is not null,
-                ExistingBankAccountId = existingBankAccount?.Id
-            };
-
-            accounts.Add(dto);
-
-            _logger.LogDebug(
-                "GoDutch account lookup gelezen. TenantId: {TenantId}, AccountId: {AccountId}, IBAN: {Iban}, AlreadyExists: {AlreadyExists}, ExistingBankAccountId: {ExistingBankAccountId}.",
-                tenantId,
-                dto.GoDutchAccountId,
-                dto.Iban,
-                dto.AlreadyExists,
-                dto.ExistingBankAccountId);
+            rawAccounts.Add(new GoDutchCrossTenantAccountFilter.RawAccount(accountId, iban, accountName, accountHolderName));
         }
 
-        var orderedAccounts = accounts
-            .OrderBy(x => x.AlreadyExists)
-            .ThenBy(x => x.Iban)
-            .ThenBy(x => x.GoDutchAccountId)
-            .ToList();
+        var filtered = await GoDutchCrossTenantAccountFilter.ApplyAsync(
+            rawAccounts,
+            tenantId,
+            _bankAccountRepository,
+            tenantNameTokens,
+            existingBankAccountsByIban,
+            _logger,
+            cancellationToken);
 
         _logger.LogInformation(
             "GoDutch bankrekening lookup afgerond. TenantId: {TenantId}, ontvangen: {ReceivedCount}, bestaande matches: {ExistingMatches}, verborgen wegens cross-tenant IBAN-match: {HiddenCrossTenantCount}, verborgen wegens naamsmismatch: {HiddenNameMismatchCount}.",
             tenantId,
-            orderedAccounts.Count,
-            orderedAccounts.Count(x => x.AlreadyExists),
-            hiddenCrossTenantCount,
-            hiddenNameMismatchCount);
+            filtered.Accounts.Count,
+            filtered.Accounts.Count(x => x.AlreadyExists),
+            filtered.HiddenCrossTenantCount,
+            filtered.HiddenNameMismatchCount);
 
-        return orderedAccounts;
-    }
-
-    private static bool AccountNameLikelyBelongsToTenant(
-        string? accountName,
-        string? accountHolderName,
-        IReadOnlyList<string> tenantNameTokens)
-    {
-        var candidates = new[] { NormalizeCompanyName(accountName), NormalizeCompanyName(accountHolderName) }
-            .Where(x => !string.IsNullOrEmpty(x))
-            .ToList();
-
-        if (candidates.Count == 0)
-        {
-            // GoDutch gaf geen bruikbare naam terug om op te vergelijken; dan kunnen we dit niet
-            // beoordelen en vallen we terug op de IBAN-based cross-tenant check verderop.
-            return true;
-        }
-
-        return candidates.Any(candidate => tenantNameTokens.Any(tenantToken =>
-            candidate.Contains(tenantToken, StringComparison.Ordinal)
-            || tenantToken.Contains(candidate, StringComparison.Ordinal)));
-    }
-
-    private static string NormalizeCompanyName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return string.Empty;
-        }
-
-        // Verwijdert een gemaskeerde rekeningsuffix zoals " **6080" voordat op bedrijfsnaam
-        // vergeleken wordt.
-        var withoutMaskedSuffix = MaskedAccountSuffix.Replace(name.Trim(), string.Empty);
-
-        return new string(withoutMaskedSuffix.Where(char.IsLetter).ToArray()).ToUpperInvariant();
+        return filtered.Accounts;
     }
 
     public async Task<GoDutchConnectionTestResultDto> TestConnectionAsync(

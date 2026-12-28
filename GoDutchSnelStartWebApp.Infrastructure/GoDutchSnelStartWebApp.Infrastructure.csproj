@@ -24,4 +24,8 @@
     <ProjectReference Include="..\GoDutchSnelStartWebApp.Application\GoDutchSnelStartWebApp.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="GoDutchSnelStartWebApp.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -142,6 +142,17 @@ public sealed class GoDutchBackendApiClient : IGoDutchBackendApiClient
         return await ReadV2StatusAsync(response, cancellationToken);
     }
 
+    public async Task<GoDutchManagedIntegrationViewModel> CreateGoDutchV2ManagerOnlyAsync(
+        Guid tenantId,
+        CreateGoDutchManagerOnlyRequestViewModel request,
+        CancellationToken cancellationToken = default)
+    {
+        // Geen retry: een tweede poging zou een tweede manager bij GoDutch kunnen aanmaken.
+        using var response = await _httpClient.PostAsJsonAsync(
+            $"api/tenants/{tenantId}/godutch-v2/manager", request, cancellationToken);
+        return await ReadV2StatusAsync(response, cancellationToken);
+    }
+
     public async Task<GoDutchManagedIntegrationViewModel> StartGoDutchV2OnboardingAsync(
         Guid tenantId,
         StartGoDutchOnboardingRequestViewModel request,
@@ -159,6 +170,18 @@ public sealed class GoDutchBackendApiClient : IGoDutchBackendApiClient
     {
         using var response = await _httpClient.PostAsync(
             $"api/tenants/{tenantId}/godutch-v2/onboarding/refresh-status", content: null, cancellationToken);
+        return await ReadV2StatusAsync(response, cancellationToken);
+    }
+
+    public async Task<GoDutchManagedIntegrationViewModel> SetGoDutchV2UseForSyncAsync(
+        Guid tenantId,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.PostAsJsonAsync(
+            $"api/tenants/{tenantId}/godutch-v2/use-v2-for-sync",
+            new SetGoDutchUseV2ForSyncRequestViewModel { Enabled = enabled },
+            cancellationToken);
         return await ReadV2StatusAsync(response, cancellationToken);
     }
 

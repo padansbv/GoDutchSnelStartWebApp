@@ -13,6 +13,8 @@ public class Program
     [SupportedOSPlatform("windows")]
     public static void Main(string[] args)
     {
+        Serilog.Debugging.SelfLog.Enable(Console.Error);
+
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .WriteTo.Console()

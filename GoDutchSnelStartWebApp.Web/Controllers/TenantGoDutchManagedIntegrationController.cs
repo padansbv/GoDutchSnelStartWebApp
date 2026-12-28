@@ -28,6 +28,16 @@ public sealed class TenantGoDutchManagedIntegrationController : ControllerBase
         return Ok(await _service.GetStatusAsync(tenantId, cancellationToken));
     }
 
+    [HttpPost("manager")]
+    [ProducesResponseType(typeof(GoDutchManagedIntegrationStatusDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<GoDutchManagedIntegrationStatusDto>> CreateManagerOnlyAsync(
+        Guid tenantId,
+        [FromBody] CreateGoDutchManagerOnlyRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _service.CreateManagerOnlyAsync(tenantId, request, cancellationToken));
+    }
+
     [HttpPost("onboarding")]
     [ProducesResponseType(typeof(GoDutchManagedIntegrationStatusDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<GoDutchManagedIntegrationStatusDto>> StartOnboardingAsync(
@@ -45,5 +55,15 @@ public sealed class TenantGoDutchManagedIntegrationController : ControllerBase
         CancellationToken cancellationToken)
     {
         return Ok(await _service.RefreshOnboardingStatusAsync(tenantId, cancellationToken));
+    }
+
+    [HttpPost("use-v2-for-sync")]
+    [ProducesResponseType(typeof(GoDutchManagedIntegrationStatusDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<GoDutchManagedIntegrationStatusDto>> SetUseV2ForSyncAsync(
+        Guid tenantId,
+        [FromBody] SetGoDutchUseV2ForSyncRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _service.SetUseV2ForSyncAsync(tenantId, request.Enabled, cancellationToken));
     }
 }
